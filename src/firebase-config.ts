@@ -10,4 +10,11 @@ export const firebaseConfig: {
   storageBucket?: string;
   messagingSenderId?: string;
   appId: string;
-} | null = null;
+} | null = {
+  apiKey: 'AIzaSyD5GG5qBMxfIpzbibPOhFi7a6hjBoU5AbQ',
+  authDomain: 'meditation-note.firebaseapp.com',
+  projectId: 'meditation-note',
+  storageBucket: 'meditation-note.firebasestorage.app',
+  messagingSenderId: '363544535277',
+  appId: '1:363544535277:web:bac5eed4ead9e49dff2ce4',
+};
