@@ -185,13 +185,11 @@ export function Importer({ folders, store, settings, onClose, onDone, toast }: P
                   </div>
                   <select value={i.folderId} onChange={(e) => patch(i.key, { folderId: e.target.value })}>
                     {childrenOf(folders, null).map((f) => (
-                      <optgroup key={f.id} label={`${f.icon} ${f.name}`}>
-                        <option value={f.id}>
-                          {f.icon} {f.name}
-                        </option>
+                      <optgroup key={f.id} label={f.name}>
+                        <option value={f.id}>{f.name}</option>
                         {childrenOf(folders, f.id).map((c) => (
                           <option key={c.id} value={c.id}>
-                            　└ {c.name}
+                            {f.name} / {c.name}
                           </option>
                         ))}
                       </optgroup>

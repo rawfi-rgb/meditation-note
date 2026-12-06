@@ -7,6 +7,7 @@ import { organize } from '../ai/tasks';
 import { putAudio } from '../lib/db';
 import { formatDate, formatDuration, uid } from '../lib/util';
 import { childrenOf } from './Sidebar';
+import { Icon } from './Icon';
 
 interface Props {
   folders: Folder[];
@@ -190,13 +191,11 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
           <span>저장할 폴더</span>
           <select value={folderId} onChange={(e) => setFolderId(e.target.value)} disabled={phase === 'working'}>
             {childrenOf(folders, null).map((f) => (
-              <optgroup key={f.id} label={`${f.icon} ${f.name}`}>
-                <option value={f.id}>
-                  {f.icon} {f.name}
-                </option>
+              <optgroup key={f.id} label={f.name}>
+                <option value={f.id}>{f.name}</option>
                 {childrenOf(folders, f.id).map((c) => (
                   <option key={c.id} value={c.id}>
-                    　└ {c.name}
+                    {f.name} / {c.name}
                   </option>
                 ))}
               </optgroup>
@@ -205,7 +204,7 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
         </label>
 
         {!hasGemini && (
-          <p className="warn">받아쓰기는 Gemini가 합니다. ⚙ 설정에서 Gemini API 키를 넣으면 자동으로 받아 적어요. (지금은 녹음만 저장돼요)</p>
+          <p className="warn">받아쓰기는 Gemini가 합니다. 설정에서 Gemini API 키를 넣으면 자동으로 받아 적어요. (지금은 녹음만 저장돼요)</p>
         )}
         {hasGemini && (
           <label className="check-row">
@@ -229,7 +228,7 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
           <ul className="steps">
             {steps.map((s) => (
               <li key={s.label} className={s.state}>
-                <span>{s.state === 'ok' ? '✓' : s.state === 'fail' ? '✗' : s.state === 'run' ? <span className="spinner" /> : '○'}</span>
+                <span>{s.state === 'ok' ? <Icon name="check" size={14} /> : s.state === 'fail' ? <Icon name="close" size={14} /> : s.state === 'run' ? <span className="spinner" /> : <span className="dot" />}</span>
                 {s.label}
               </li>
             ))}
@@ -257,7 +256,7 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
                 닫기
               </button>
               <button className="btn rec-btn" onClick={start}>
-                ● 녹음 시작
+                <span className="rec-dot" /> 녹음 시작
               </button>
             </>
           )}
@@ -266,15 +265,15 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
               <div className="spacer" />
               {phase === 'recording' ? (
                 <button className="btn" onClick={pause}>
-                  ❚❚ 일시정지
+                  <Icon name="pause" size={14} /> 일시정지
                 </button>
               ) : (
                 <button className="btn" onClick={resume}>
-                  ▶ 계속
+                  계속
                 </button>
               )}
               <button className="btn primary" onClick={async () => process(await stop())}>
-                ■ 끝내고 정리하기
+                끝내고 정리
               </button>
             </>
           )}

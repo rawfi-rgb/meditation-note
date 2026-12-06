@@ -47,7 +47,7 @@ export function Account({ user, state, detail, onClose, toast }: Props) {
             <div className="account-box">
               <div>
                 <b>{user.email ?? user.displayName}</b>
-                <div className={`sync-state ${state}`}>● {STATE_LABEL[state]}</div>
+                <div className={`sync-state ${state}`}><span className="dot" /> {STATE_LABEL[state]}</div>
                 {state === 'error' && detail && <div className="fine">{detail}</div>}
               </div>
             </div>

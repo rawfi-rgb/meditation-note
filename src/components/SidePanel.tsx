@@ -4,6 +4,7 @@ import type { Store } from '../lib/store';
 import type { AISettings } from '../ai/client';
 import { askTheology } from '../ai/tasks';
 import { Markdown } from './Markdown';
+import { Icon } from './Icon';
 import {
   BOOKS,
   bskoreaUrl,
@@ -50,13 +51,13 @@ export function SidePanel(p: Props) {
     <aside className="side">
       <div className="side-tabs">
         <button className={p.tab === 'ask' ? 'on' : ''} onClick={() => p.setTab('ask')}>
-          💬 성서신학 질문
+          질문
         </button>
         <button className={p.tab === 'bible' ? 'on' : ''} onClick={() => p.setTab('bible')}>
-          📖 성경
+          성경
         </button>
         <button className="close" onClick={p.onClose} aria-label="닫기">
-          ×
+          <Icon name="close" size={16} />
         </button>
       </div>
       {p.tab === 'ask' ? <AskPanel {...p} /> : <BiblePanel {...p} />}
@@ -104,7 +105,7 @@ function AskPanel({ note, store, settings, askSeed, setBibleRef, setTab, toast }
 
   const appendToNote = (content: string) => {
     if (!note) return;
-    store.updateNote(note.id, { body: `${note.body.trimEnd()}\n\n---\n### 💬 묵상 도움\n${content}\n` }, { immediate: true });
+    store.updateNote(note.id, { body: `${note.body.trimEnd()}\n\n---\n### 묵상 도움\n${content}\n` }, { immediate: true });
     toast('노트 끝에 붙였어요.');
   };
 
@@ -138,7 +139,7 @@ function AskPanel({ note, store, settings, askSeed, setBibleRef, setTab, toast }
                 />
                 {note && (
                   <button className="link small" onClick={() => appendToNote(m.content)}>
-                    ＋ 노트에 붙이기
+                    노트에 붙이기
                   </button>
                 )}
               </>
@@ -186,7 +187,7 @@ function AskPanel({ note, store, settings, askSeed, setBibleRef, setTab, toast }
             묻기
           </button>
         </div>
-        <p className="fine">AI의 답은 참고용이에요. 성경 인용은 📖 성경 탭에서 꼭 확인하세요.</p>
+        <p className="fine">AI의 답은 참고용이에요. 성경 인용은 성경 탭에서 꼭 확인하세요.</p>
       </div>
     </div>
   );
@@ -252,7 +253,7 @@ function BiblePanel({ bibles, bibleView, setBibleView, bibleRef, setBibleRef, to
             )
           }
         >
-          ⧉ 복사
+          복사
         </button>
       </div>
     );
@@ -264,7 +265,7 @@ function BiblePanel({ bibles, bibleView, setBibleView, bibleRef, setBibleRef, to
       return (
         <div key={v} className="bible-online">
           <a className="btn primary" href={bskoreaUrl(r, v)} target="_blank" rel="noreferrer">
-            📖 {formatReference(r)} {versionName(v)}으로 열기 ↗
+            {formatReference(r)} {versionName(v)}으로 열기 <Icon name="external" size={14} />
           </a>
         </div>
       );
@@ -284,7 +285,7 @@ function BiblePanel({ bibles, bibleView, setBibleView, bibleRef, setBibleRef, to
             className="link small"
             onClick={() => copy(`${formatReference(r)} (${versionName(v)})\n` + verses.map((x) => `${x.verse} ${x.text}`).join('\n'))}
           >
-            ⧉ 복사
+            복사
           </button>
         )}
       </div>
@@ -336,7 +337,7 @@ function BiblePanel({ bibles, bibleView, setBibleView, bibleRef, setBibleRef, to
           {bibleView === 'both' && bibles.GAE && bibles.SAENEW ? renderBoth(bibleRef) : shown.map((v) => renderOne(bibleRef, v))}
           {missing.length > 0 && (
             <p className="fine">
-              {missing.map(versionName).join('·')} 본문은 대한성서공회 저작물이라 앱에 담지 않았어요. 버튼을 누르면 대한성서공회 온라인 성경의 해당 장이 열려요. 갖고 계신 텍스트 파일을 ⚙ 설정 › 성경 본문에서 넣으면 이 자리에서 바로 보여요.
+              {missing.map(versionName).join('·')} 본문은 대한성서공회 저작물이라 앱에 담지 않았어요. 버튼을 누르면 대한성서공회 온라인 성경의 해당 장이 열려요. 갖고 계신 텍스트 파일을 설정 › 성경 본문에서 넣으면 이 자리에서 바로 보여요.
             </p>
           )}
         </>

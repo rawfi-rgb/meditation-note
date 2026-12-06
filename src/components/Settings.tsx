@@ -85,13 +85,13 @@ export function Settings({ settings, setSettings, data, store, bibles, setBibles
           </div>
           <label className="field">
             <span>
-              Gemini API 키 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">발급 ↗</a>
+              Gemini API 키 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">발급</a>
             </span>
             <input type={show ? 'text' : 'password'} value={s.geminiKey} onChange={(e) => setS({ ...s, geminiKey: e.target.value.trim() })} placeholder="AIza…" autoComplete="off" />
           </label>
           <label className="field">
             <span>
-              Claude API 키 <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">발급 ↗</a>
+              Claude API 키 <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">발급</a>
             </span>
             <input type={show ? 'text' : 'password'} value={s.claudeKey} onChange={(e) => setS({ ...s, claudeKey: e.target.value.trim() })} placeholder="sk-ant-…" autoComplete="off" />
           </label>
@@ -146,10 +146,10 @@ export function Settings({ settings, setSettings, data, store, bibles, setBibles
           </p>
           <div className="file-row">
             <button className="btn" onClick={backup}>
-              ⇩ 백업 파일 저장 ({data.notes.length}개 노트)
+              백업 파일 저장 ({data.notes.length}개 노트)
             </button>
             <label className="btn">
-              ⇧ 백업에서 복원
+              백업에서 복원
               <input type="file" accept=".json,application/json" hidden onChange={(e) => restore(e.target.files?.[0])} />
             </label>
           </div>

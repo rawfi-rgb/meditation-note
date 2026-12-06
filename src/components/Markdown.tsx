@@ -1,6 +1,7 @@
 // 아주 작은 마크다운 표시기 — 제목, 목록, 체크박스, 인용, 굵게, 성경 구절 자동 링크
 import { Fragment, type ReactNode } from 'react';
 import { findReferences, formatReference, type BibleRef } from '../lib/bible';
+import { Icon } from './Icon';
 
 interface Props {
   text: string;
@@ -59,7 +60,7 @@ export function Markdown({ text, onRef }: Props) {
       if (!list || list.ordered) (flush(), (list = { ordered: false, items: [] }));
       list!.items.push(
         <li key={k} className={`check ${m[1] !== ' ' ? 'done' : ''}`}>
-          <span className="box">{m[1] !== ' ' ? '✓' : ''}</span>
+          <span className="box">{m[1] !== ' ' ? <Icon name="check" size={12} /> : null}</span>
           {inline(m[2], onRef, k)}
         </li>,
       );

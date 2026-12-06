@@ -5,6 +5,7 @@ import { searchNotes } from './lib/search';
 import { kvGet } from './lib/db';
 import { VERSIONS, bibleStoreKey, type BibleRef, type BibleText, type BibleView, type Bibles } from './lib/bible';
 import { loadSettings, activeProvider, type AISettings } from './ai/client';
+import { Icon } from './components/Icon';
 import { ALL, Sidebar } from './components/Sidebar';
 import { NoteList } from './components/NoteList';
 import { Editor } from './components/Editor';
@@ -197,10 +198,10 @@ export default function App() {
         {!panel && (
           <div className="panel-tabs">
             <button onClick={() => setPanel('ask')} title="성서신학 질문">
-              💬<span>질문</span>
+              <Icon name="chat" size={18} /><span>질문</span>
             </button>
             <button onClick={() => setPanel('bible')} title="성경 찾기">
-              📖<span>성경</span>
+              <Icon name="book" size={18} /><span>성경</span>
             </button>
           </div>
         )}
@@ -291,34 +292,34 @@ function Welcome(p: {
         <p>“네 마음을 다하고 목숨을 다하고 뜻을 다하여 주 너의 하나님을 사랑하라”</p>
         <span>마태복음 22:37</span>
       </div>
-      <div className="welcome-grid">
-        <button onClick={p.onRecord}>
-          <b>● 설교 녹음</b>
-          <span>녹음하면 받아 적고 설교 노트로 정리해요</span>
-        </button>
-        <button onClick={p.onNew}>
-          <b>＋ 새 노트</b>
-          <span>막 적어도 ✨ 한 번에 깔끔한 문장으로</span>
-        </button>
-        <button onClick={p.onAsk}>
-          <b>💬 성서신학 질문</b>
-          <span>본문 배경, 원어, 예화 해석을 바로 물어보기</span>
-        </button>
-        <button onClick={p.onBible}>
-          <b>📖 개역개정·새번역 찾기</b>
-          <span>요 3:16 처럼 입력하면 바로</span>
-        </button>
-        <button onClick={p.onImport}>
-          <b>⇪ 메모앱에서 가져오기</b>
-          <span>예전 메모를 읽고 폴더별로 자동 분류</span>
-        </button>
+      <ul className="welcome-list">
+        <li>
+          <button onClick={p.onRecord}>설교 녹음</button>
+          <span>받아 적고 설교 노트로 정리합니다</span>
+        </li>
+        <li>
+          <button onClick={p.onNew}>새 노트</button>
+          <span>막 적은 글은 다듬기로 정돈합니다</span>
+        </li>
+        <li>
+          <button onClick={p.onAsk}>본문 질문</button>
+          <span>배경, 원어, 예화 해석</span>
+        </li>
+        <li>
+          <button onClick={p.onBible}>성경 찾기</button>
+          <span>개역개정 · 새번역</span>
+        </li>
+        <li>
+          <button onClick={p.onImport}>메모 가져오기</button>
+          <span>아이폰·맥 메모를 폴더별로 나눕니다</span>
+        </li>
         {!p.hasAI && (
-          <button className="setup" onClick={p.onSettings}>
-            <b>⚙ AI 연결하기</b>
-            <span>Gemini·Claude 키를 넣으면 녹음 정리와 질문이 켜져요</span>
-          </button>
+          <li>
+            <button onClick={p.onSettings}>AI 연결</button>
+            <span>Gemini 또는 Claude 키가 있으면 받아쓰기와 질문이 켜집니다</span>
+          </li>
         )}
-      </div>
+      </ul>
     </div>
   );
 }

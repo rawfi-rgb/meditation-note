@@ -4,6 +4,7 @@ import { INBOX_ID } from '../lib/defaults';
 import type { Store } from '../lib/store';
 import type { SyncState } from '../lib/sync';
 import { STATE_LABEL } from './Account';
+import { Icon } from './Icon';
 
 export const ALL = '__all__';
 
@@ -64,12 +65,9 @@ export function Sidebar({ folders, notes, selected, onSelect, store, onNewNote, 
               }}
               aria-label="소분류 펼치기"
             >
-              ▸
+              <Icon name="chevron" size={12} />
             </button>
-          ) : (
-            <span className="sub-dot">·</span>
-          )}
-          {f.icon && <span className="folder-icon">{f.icon}</span>}
+          ) : null}
           {editing === f.id ? (
             <input
               className="folder-edit"
@@ -94,11 +92,11 @@ export function Sidebar({ folders, notes, selected, onSelect, store, onNewNote, 
             <span className="folder-actions" onClick={(e) => e.stopPropagation()}>
               {depth === 0 && (
                 <button title="소분류 추가" onClick={() => setAdding(f.id)}>
-                  ＋
+                  <Icon name="plus" size={14} />
                 </button>
               )}
               <button title="이름 바꾸기" onClick={() => setEditing(f.id)}>
-                ✎
+                <Icon name="edit" size={14} />
               </button>
               <button
                 title="폴더 삭제"
@@ -113,7 +111,7 @@ export function Sidebar({ folders, notes, selected, onSelect, store, onNewNote, 
                   }
                 }}
               >
-                ×
+                <Icon name="close" size={14} />
               </button>
             </span>
           )}
@@ -131,56 +129,52 @@ export function Sidebar({ folders, notes, selected, onSelect, store, onNewNote, 
   return (
     <aside className="sidebar">
       <div className="brand">
-        <span className="brand-mark">✝</span>
-        <div>
-          <div className="brand-name">묵상노트</div>
-          <div className="brand-sub">말씀을 깊이 새기는 기록</div>
-        </div>
+        <span className="brand-name">묵상노트</span>
       </div>
 
       <div className="quick">
         <button className="btn primary" onClick={onNewNote}>
-          ＋ 새 노트
+          새 노트
         </button>
-        <button className="btn" onClick={onRecord} title="설교 녹음 · 받아쓰기">
-          ● 녹음
+        <button className="btn" onClick={onRecord} title="설교 녹음">
+          <Icon name="mic" size={16} /> 녹음
         </button>
       </div>
 
       <nav className="folders">
         <div className={`folder-row depth-0 ${selected === ALL ? 'active' : ''}`} onClick={() => onSelect(ALL)}>
-          <span className="twisty empty">▸</span>
-          <span className="folder-icon">🗂</span>
+          <span className="twisty empty" />
           <span className="folder-name">모든 노트</span>
           <span className="folder-count">{notes.length || ''}</span>
         </div>
+        <div className="nav-label">폴더</div>
         {childrenOf(folders, null).map((f) => row(f, 0))}
         {adding === null ? (
           <NewFolderInput onDone={commitAdd} placeholder="새 폴더 이름" />
         ) : (
           <button className="add-folder" onClick={() => setAdding(null)}>
-            ＋ 폴더 추가
+            <Icon name="plus" size={14} /> 폴더 추가
           </button>
         )}
       </nav>
 
       <div className="sidebar-foot">
         {syncLabel && (
-          <button className={`btn ghost sync-btn ${syncLabel}`} onClick={onAccount}>
-            {syncLabel === 'signedOut' ? '☁ 로그인하고 기기 간 동기화' : `☁ ${STATE_LABEL[syncLabel]}`}
+          <button className={`foot-btn sync-btn ${syncLabel}`} onClick={onAccount}>
+            <Icon name="cloud" size={16} />
+            {syncLabel === 'signedOut' ? '로그인 · 동기화' : STATE_LABEL[syncLabel]}
           </button>
         )}
-        <button className="btn ghost" onClick={onImport}>
-          ⇪ 메모앱에서 가져오기
+        <button className="foot-btn" onClick={onImport}>
+          <Icon name="import" size={16} /> 메모 가져오기
         </button>
-        <button className="btn ghost" onClick={onSettings}>
-          ⚙ 설정 · 백업
+        <button className="foot-btn" onClick={onSettings}>
+          <Icon name="settings" size={16} /> 설정
         </button>
       </div>
     </aside>
   );
 }
-
 function NewFolderInput({ onDone, placeholder }: { onDone: (name: string) => void; placeholder: string }) {
   const done = useRef(false);
   const finish = (v: string) => {
