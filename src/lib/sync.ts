@@ -4,9 +4,12 @@
 // - 다른 기기에서 바뀐 내용은 실시간으로 내려받아 더 최근 것(updatedAt)으로 맞춘다.
 // - 삭제는 '지움 표시(deleted)'로 올려서 다른 기기에서도 지워지게 한다.
 // - 인터넷이 끊겨도 쓰기는 Firestore가 기기에 쌓아 두었다가 연결되면 올린다.
-import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
+  initializeAuth,
   getAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -17,6 +20,7 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore,
+  getFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
   collection,
@@ -39,12 +43,17 @@ let fs: Firestore | null = null;
 function init() {
   if (!firebaseConfig) return null;
   if (!app) {
-    app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
-    fs = initializeFirestore(app, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
-      ignoreUndefinedProperties: true,
-    });
+    const existing = getApps()[0]; // 개발 중 모듈을 다시 불러온 경우
+    app = existing ?? initializeApp(firebaseConfig);
+    // 로그인은 이 기기에 계속 남는다(로그아웃을 누르기 전까지).
+    // IndexedDB가 막힌 환경에서는 localStorage에 남긴다.
+    auth = existing ? getAuth(app) : initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+    fs = existing
+      ? getFirestore(app)
+      : initializeFirestore(app, {
+          localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+          ignoreUndefinedProperties: true,
+        });
   }
   return { auth: auth!, fs: fs! };
 }
@@ -74,11 +83,17 @@ export function authErrorMessage(e: unknown): string {
   return AUTH_MESSAGES[code] ?? `로그인하지 못했어요. (${code || (e as Error).message})`;
 }
 
+const LAST_EMAIL = 'mn:lastEmail';
+/** 다시 로그인해야 할 때 이메일을 미리 채워 둔다 */
+export const lastEmail = () => localStorage.getItem(LAST_EMAIL) ?? '';
+
 export async function signInEmail(email: string, password: string, create: boolean) {
   const f = init()!;
-  return create
+  const cred = await (create
     ? createUserWithEmailAndPassword(f.auth, email, password)
-    : signInWithEmailAndPassword(f.auth, email, password);
+    : signInWithEmailAndPassword(f.auth, email, password));
+  localStorage.setItem(LAST_EMAIL, email);
+  return cred;
 }
 
 export const resetPassword = (email: string) => sendPasswordResetEmail(init()!.auth, email);

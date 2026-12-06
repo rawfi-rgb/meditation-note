@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { User } from 'firebase/auth';
-import { authErrorMessage, resetPassword, signInEmail, signOut, syncAvailable, type SyncState } from '../lib/sync';
+import { authErrorMessage, resetPassword, signInEmail, signOut, syncAvailable, type SyncState, lastEmail } from '../lib/sync';
 
 interface Props {
   user: User | null;
@@ -19,7 +19,7 @@ export const STATE_LABEL: Record<SyncState, string> = {
 };
 
 export function Account({ user, state, detail, onClose, toast }: Props) {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(lastEmail);
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -65,7 +65,7 @@ export function Account({ user, state, detail, onClose, toast }: Props) {
         ) : (
           <>
             <p className="muted">
-              로그인하면 아이폰·맥·아이패드 어디서 쓰든 노트가 자동으로 맞춰져요. 이 기기에 있던 노트도 함께 올라가요. 모든 기기에서 같은 이메일로 로그인하세요.
+              로그인하면 아이폰·맥·아이패드 어디서 쓰든 노트가 자동으로 맞춰져요. 이 기기에 있던 노트도 함께 올라가요. 기기마다 한 번만 로그인하면 로그아웃하기 전까지 계속 유지됩니다.
             </p>
             <form
               className="login"
