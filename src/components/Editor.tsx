@@ -7,6 +7,7 @@ import { Markdown } from './Markdown';
 import { Icon } from './Icon';
 import { childrenOf } from './Sidebar';
 import { getAudio } from '../lib/db';
+import { folderStyle, titleFromBody } from '../lib/defaults';
 import { organize, polish } from '../ai/tasks';
 import type { AISettings } from '../ai/client';
 
@@ -63,7 +64,24 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
     }
   }, [note.body, mode]);
 
+  const memo = folderStyle(folders, note.folderId) === 'memo';
+  const folder = folders.find((f) => f.id === note.folderId);
   const set = (patch: Partial<Note>) => store.updateNote(note.id, patch);
+  /** 간단 메모는 첫 줄이 곧 제목 */
+  const withTitle = (body: string): Partial<Note> => (memo ? { body, title: titleFromBody(body) } : { body });
+
+  // 간단 메모는 열자마자 바로 적을 수 있게
+  useEffect(() => {
+    if (memo && !note.body) bodyRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note.id, memo]);
+
+  const toggleStyle = () => {
+    if (!folder) return;
+    const next = memo ? 'full' : 'memo';
+    store.updateFolder(folder.id, { noteStyle: next });
+    toast(next === 'memo' ? `'${folder.name}' 폴더는 이제 간단 메모로 엽니다.` : `'${folder.name}' 폴더는 이제 제목·설교자를 함께 적습니다.`);
+  };
 
   const selection = () => {
     const t = bodyRef.current;
@@ -93,7 +111,7 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
       const out = await polish(settings, src, signal);
       setUndo({ body: note.body, label: '문장 다듬기' });
       const body = sel ? note.body.slice(0, sel.start) + out + note.body.slice(sel.end) : out;
-      store.updateNote(note.id, { body }, { immediate: true });
+      store.updateNote(note.id, withTitle(body), { immediate: true });
       toast('문장을 다듬었어요. 마음에 들지 않으면 되돌리기를 누르세요.');
     });
   };
@@ -187,8 +205,15 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
           <span className="rubric">{formatDateTime(note.createdAt)}</span>
           <span>처음 기록</span>
           {note.importedAt && <span>· {formatDateTime(note.importedAt)} 가져옴</span>}
+          {folder && folder.id !== 'inbox' && (
+            <button className="style-toggle" onClick={toggleStyle} title="이 폴더의 노트 형식을 바꿉니다">
+              {memo ? '제목·설교자 함께 적기' : '간단 메모로 쓰기'}
+            </button>
+          )}
         </div>
 
+        {!memo && (
+        <>
         <input className="title-input" placeholder="제목" value={note.title} onChange={(e) => set({ title: e.target.value })} />
 
         <dl className="meta">
@@ -254,6 +279,9 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
             </dd>
           </div>
         </dl>
+        </>
+        )}
+        {memo && <div className="memo-gap" />}
 
         <div className="toolbar">
           {busy ? (
@@ -297,8 +325,12 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
             ref={bodyRef}
             className="body-input"
             value={note.body}
-            placeholder={'자유롭게 적으세요.\n\n# 소제목   - 목록   > 인용   - [ ] 할 일'}
-            onChange={(e) => set({ body: e.target.value })}
+            placeholder={
+              memo
+                ? '바로 적으세요. 첫 줄이 목록에서 제목이 됩니다.\n\n- [ ] 기도제목   1. 곡 순서'
+                : '자유롭게 적으세요.\n\n# 소제목   - 목록   > 인용   - [ ] 할 일'
+            }
+            onChange={(e) => set(withTitle(e.target.value))}
           />
         ) : (
           <div className="body-read" onDoubleClick={() => setMode('edit')}>

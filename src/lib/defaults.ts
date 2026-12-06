@@ -1,4 +1,4 @@
-import type { Folder } from './types';
+import type { Folder, NoteStyle } from './types';
 
 export const INBOX_ID = 'inbox';
 
@@ -143,4 +143,22 @@ export function defaultFolders(now = DEFAULT_STAMP): Folder[] {
 
 export function presetKeywords(folderId: string): string[] {
   return PRESET_FOLDERS.find((p) => p.id === folderId)?.keywords ?? [];
+}
+
+/** 처음부터 간단 메모로 여는 폴더 — 제목·설교자가 필요 없는 기록 */
+export const MEMO_FOLDERS = new Set(['prayer-list', 'worship-setlist']);
+
+/** 폴더의 노트 형식: 직접 정한 값 → 상위 폴더 → 기본값 */
+export function folderStyle(folders: Folder[], id: string): NoteStyle {
+  const f = folders.find((x) => x.id === id);
+  if (f?.noteStyle) return f.noteStyle;
+  if (f?.parentId) return folderStyle(folders, f.parentId);
+  return MEMO_FOLDERS.has(id) ? 'memo' : 'full';
+}
+
+/** 간단 메모의 제목은 첫 줄에서 만든다 */
+export function titleFromBody(body: string): string {
+  const line = body.split('\n').find((l) => l.trim()) ?? '';
+  const t = line.replace(/^\s*(#+|>|[-*]\s*\[[ xX]\]|[-*]|\d+[.)])\s*/, '').trim();
+  return t.length > 40 ? t.slice(0, 40) + '…' : t;
 }

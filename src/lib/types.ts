@@ -9,7 +9,11 @@ export interface Folder {
   order: number;
   createdAt: string;
   updatedAt?: string;
+  /** 'memo' = 제목·설교자 없이 바로 적는 간단 메모. 비어 있으면 상위 폴더나 기본값을 따른다 */
+  noteStyle?: NoteStyle;
 }
+
+export type NoteStyle = 'full' | 'memo';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';

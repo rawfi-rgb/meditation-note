@@ -4,6 +4,7 @@ import { highlightParts } from '../lib/search';
 import { formatDate } from '../lib/util';
 import { useState } from 'react';
 import { Icon } from './Icon';
+import { titleFromBody } from '../lib/defaults';
 
 // 아이폰·아이패드 사파리에서 아직 홈 화면에 추가하지 않았을 때만 안내
 const isIOS = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
@@ -87,7 +88,9 @@ export function NoteList({ title, notes, hits, query, setQuery, folders, selecte
           const month = `${d.getFullYear()}. ${String(d.getMonth() + 1).padStart(2, '0')}`;
           const showMonth = !hits && month !== lastMonth;
           lastMonth = month;
-          const preview = snippet || n.body.replace(/\[[ xX]\]/g, '').replace(/[#>*\-\[\]]/g, '').replace(/\s+/g, ' ').slice(0, 90);
+          const memoNote = !n.title || titleFromBody(n.body) === n.title;
+          const src = memoNote && !hits ? n.body.split('\n').filter((l) => l.trim()).slice(1).join('\n') : n.body;
+          const preview = snippet || src.replace(/\[[ xX]\]/g, '').replace(/[#>*\-\[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
           return (
             <div key={n.id}>
               {showMonth && <div className="month">{month}</div>}

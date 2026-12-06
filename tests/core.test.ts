@@ -2,7 +2,7 @@ declare const process: { exit(code: number): never };
 import { parseReference, formatReference, findReferences, parseBibleFile, lookupVerses, bskoreaUrl } from '../src/lib/bible';
 import { searchNotes } from '../src/lib/search';
 import { classifyLocally, splitNotes, htmlToText } from '../src/lib/classify';
-import { defaultFolders } from '../src/lib/defaults';
+import { defaultFolders, folderStyle, titleFromBody } from '../src/lib/defaults';
 import { detectDate, guessTitle } from '../src/lib/util';
 import { parseJsonLoose } from '../src/ai/client';
 import type { Note } from '../src/lib/types';
@@ -105,6 +105,19 @@ eq('JSON 느슨하게', parseJsonLoose<{ a: number }>('```json\n{"a":1}\n```')?.
   eq('병합: 지움 표시 필드 제거', 'deleted' in (p.apply[0] as object), false);
   const fresh = defaultFolders();
   eq('기본 폴더는 고정 시각 (다른 기기 이름 변경을 덮지 않음)', planMerge(fresh, [{ ...fresh[1], name: '우리교회', updatedAt: '2026-05-01T00:00:00.000Z' }]).apply.length, 1);
+}
+
+// --- 간단 메모 ---
+{
+  const fs = defaultFolders();
+  eq('기도제목은 간단 메모', folderStyle(fs, 'prayer-list'), 'memo');
+  eq('찬양 콘티는 간단 메모', folderStyle(fs, 'worship-setlist'), 'memo');
+  eq('교회 설교는 자세히', folderStyle(fs, 'church'), 'full');
+  eq('소분류는 상위 폴더를 따름', folderStyle(fs, 'prayer-list--3'), 'memo');
+  const changed = fs.map((f) => (f.id === 'church' ? { ...f, noteStyle: 'memo' as const } : f));
+  eq('직접 바꾼 형식이 우선', folderStyle(changed, 'church--0'), 'memo');
+  eq('첫 줄이 제목', titleFromBody('\n- [ ] 어머니 건강\n- [ ] 교회 수련회'), '어머니 건강');
+  eq('번호 목록 기호 제거', titleFromBody('1. 주의 친절한 팔에 안기세'), '주의 친절한 팔에 안기세');
 }
 
 if (failed) {

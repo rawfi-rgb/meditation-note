@@ -85,7 +85,7 @@ export default function App() {
   const hits = useMemo(() => (query.trim() ? searchNotes(notes, folders, query) : null), [notes, folders, query]);
   const note = notes.find((n) => n.id === noteId) ?? null;
   const currentFolder = folders.find((f) => f.id === folder);
-  const listTitle = folder === ALL ? '모든 노트' : currentFolder ? `${currentFolder.icon} ${currentFolder.name}` : '';
+  const listTitle = folder === ALL ? '모든 노트' : currentFolder ? currentFolder.name : '';
   const targetFolder = folder === ALL ? INBOX_ID : folder;
 
   // 단축키: ⌘N 새 노트, ⌘K 검색
