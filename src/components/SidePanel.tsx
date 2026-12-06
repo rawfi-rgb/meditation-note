@@ -1,0 +1,366 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Note } from '../lib/types';
+import type { Store } from '../lib/store';
+import type { AISettings } from '../ai/client';
+import { askTheology } from '../ai/tasks';
+import { Markdown } from './Markdown';
+import {
+  BOOKS,
+  bskoreaUrl,
+  formatReference,
+  lookupVerses,
+  parseReference,
+  versionName,
+  VERSIONS,
+  type BibleRef,
+  type BibleView,
+  type Bibles,
+  type VersionId,
+} from '../lib/bible';
+
+export type PanelTab = 'ask' | 'bible';
+
+interface Props {
+  tab: PanelTab;
+  setTab: (t: PanelTab) => void;
+  note: Note | null;
+  store: Store;
+  settings: AISettings;
+  bibles: Bibles;
+  bibleView: BibleView;
+  setBibleView: (v: BibleView) => void;
+  bibleRef: BibleRef | null;
+  setBibleRef: (r: BibleRef | null) => void;
+  askSeed: { text: string; n: number } | null;
+  onClose: () => void;
+  toast: (msg: string, error?: boolean) => void;
+}
+
+const SUGGESTIONS = [
+  '이 본문의 역사적·문화적 배경은 무엇인가요?',
+  '핵심 단어의 원어(히브리어/헬라어) 의미를 알려주세요',
+  '이 예화가 본문의 뜻을 잘 드러내나요?',
+  '이 본문은 성경 전체 흐름에서 어떤 위치에 있나요?',
+  '해석이 갈리는 부분이 있나요?',
+  '묵상 질문을 더 깊게 만들어 주세요',
+];
+
+export function SidePanel(p: Props) {
+  return (
+    <aside className="side">
+      <div className="side-tabs">
+        <button className={p.tab === 'ask' ? 'on' : ''} onClick={() => p.setTab('ask')}>
+          💬 성서신학 질문
+        </button>
+        <button className={p.tab === 'bible' ? 'on' : ''} onClick={() => p.setTab('bible')}>
+          📖 성경
+        </button>
+        <button className="close" onClick={p.onClose} aria-label="닫기">
+          ×
+        </button>
+      </div>
+      {p.tab === 'ask' ? <AskPanel {...p} /> : <BiblePanel {...p} />}
+    </aside>
+  );
+}
+
+function AskPanel({ note, store, settings, askSeed, setBibleRef, setTab, toast }: Props) {
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [scratch, setScratch] = useState<{ role: 'user' | 'assistant'; content: string; at: string }[]>([]);
+  const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const history = note ? note.chat : scratch;
+
+  useEffect(() => {
+    if (askSeed) {
+      setQ(askSeed.text ? `“${askSeed.text.slice(0, 600)}”\n\n이 부분을 성서신학적으로 풀어 주세요.` : '');
+      inputRef.current?.focus();
+    }
+  }, [askSeed]);
+
+  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [history.length, busy]);
+
+  const send = async (text: string) => {
+    const question = text.trim();
+    if (!question || busy) return;
+    const now = new Date().toISOString();
+    const withQ = [...history, { role: 'user' as const, content: question, at: now }];
+    if (note) store.updateNote(note.id, { chat: withQ }, { immediate: true });
+    else setScratch(withQ);
+    setQ('');
+    setBusy(true);
+    try {
+      const answer = await askTheology(settings, note, history.map(({ role, content }) => ({ role, content })), question);
+      const next = [...withQ, { role: 'assistant' as const, content: answer, at: new Date().toISOString() }];
+      if (note) store.updateNote(note.id, { chat: next }, { immediate: true });
+      else setScratch(next);
+    } catch (e) {
+      toast((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const appendToNote = (content: string) => {
+    if (!note) return;
+    store.updateNote(note.id, { body: `${note.body.trimEnd()}\n\n---\n### 💬 묵상 도움\n${content}\n` }, { immediate: true });
+    toast('노트 끝에 붙였어요.');
+  };
+
+  return (
+    <div className="ask">
+      <div className="ask-scroll">
+        {history.length === 0 && (
+          <div className="ask-intro">
+            <p>
+              {note ? '이 노트의 말씀과 예화를 함께 보면서' : '노트 없이도'} 성서신학적 관점(원어, 역사적 배경, 문맥, 구속사적 흐름, 해석의 다양성)으로 답해 드려요.
+            </p>
+            <div className="suggest">
+              {SUGGESTIONS.map((s) => (
+                <button key={s} onClick={() => send(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {history.map((m, i) => (
+          <div key={i} className={`msg ${m.role}`}>
+            {m.role === 'assistant' ? (
+              <>
+                <Markdown
+                  text={m.content}
+                  onRef={(r) => {
+                    setBibleRef(r);
+                    setTab('bible');
+                  }}
+                />
+                {note && (
+                  <button className="link small" onClick={() => appendToNote(m.content)}>
+                    ＋ 노트에 붙이기
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="msg-text">{m.content}</div>
+            )}
+          </div>
+        ))}
+        {busy && (
+          <div className="msg assistant">
+            <span className="spinner" /> 말씀을 살피는 중…
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
+      <div className="ask-input">
+        <textarea
+          ref={inputRef}
+          rows={3}
+          value={q}
+          placeholder="말씀, 예화, 단어의 뜻 등 무엇이든 물어보세요"
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              send(q);
+            }
+          }}
+        />
+        <div className="ask-actions">
+          {history.length > 0 && (
+            <button
+              className="link small"
+              onClick={() => {
+                if (!confirm('대화를 지울까요?')) return;
+                if (note) store.updateNote(note.id, { chat: [] }, { immediate: true });
+                else setScratch([]);
+              }}
+            >
+              대화 지우기
+            </button>
+          )}
+          <button className="btn primary" disabled={busy || !q.trim()} onClick={() => send(q)}>
+            묻기
+          </button>
+        </div>
+        <p className="fine">AI의 답은 참고용이에요. 성경 인용은 📖 성경 탭에서 꼭 확인하세요.</p>
+      </div>
+    </div>
+  );
+}
+
+function BiblePanel({ bibles, bibleView, setBibleView, bibleRef, setBibleRef, toast }: Props) {
+  const [input, setInput] = useState(bibleRef ? formatReference(bibleRef) : '');
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (bibleRef) setInput(formatReference(bibleRef));
+  }, [bibleRef]);
+
+  const go = (text: string) => {
+    const r = parseReference(text);
+    if (!r) return setErr('예: 요 3:16, 시편 23편, 롬 8:28-30 처럼 입력해 주세요.');
+    setErr('');
+    setBibleRef(r);
+  };
+
+  const shown: VersionId[] = bibleView === 'both' ? VERSIONS.map((v) => v.id) : [bibleView];
+  const chapterRef = bibleRef ? { book: bibleRef.book, chapter: bibleRef.chapter } : null;
+  const step = (d: number) => {
+    if (!bibleRef) return;
+    const ch = bibleRef.chapter + d;
+    const idx = BOOKS.indexOf(bibleRef.book);
+    if (ch >= 1 && ch <= bibleRef.book.chapters) setBibleRef({ book: bibleRef.book, chapter: ch });
+    else if (ch < 1 && idx > 0) setBibleRef({ book: BOOKS[idx - 1], chapter: BOOKS[idx - 1].chapters });
+    else if (ch > bibleRef.book.chapters && idx < BOOKS.length - 1) setBibleRef({ book: BOOKS[idx + 1], chapter: 1 });
+  };
+  const inRange = (v: number) =>
+    !!bibleRef?.verseStart && v >= bibleRef.verseStart && v <= (bibleRef.verseEnd ?? bibleRef.verseStart);
+
+  const copy = (lines: string) => {
+    navigator.clipboard?.writeText(lines);
+    toast('복사했어요.');
+  };
+
+  // 두 역본을 모두 가져왔으면 절마다 나란히 놓는다
+  const renderBoth = (r: BibleRef) => {
+    const gae = lookupVerses(bibles.GAE!, r);
+    const sae = new Map(lookupVerses(bibles.SAENEW!, r).map((v) => [v.verse, v.text]));
+    return (
+      <div className="verses compare">
+        {gae.map((v) => (
+          <div key={v.verse} className={`pair ${inRange(v.verse) ? 'hl' : ''}`}>
+            <sup>{v.verse}</sup>
+            <p>
+              <span className="ver-tag">개역개정</span>
+              {v.text}
+            </p>
+            <p>
+              <span className="ver-tag">새번역</span>
+              {sae.get(v.verse) ?? '—'}
+            </p>
+          </div>
+        ))}
+        <button
+          className="link small"
+          onClick={() =>
+            copy(
+              `${formatReference(r)}\n` +
+                gae.map((v) => `${v.verse} [개역개정] ${v.text}\n${v.verse} [새번역] ${sae.get(v.verse) ?? ''}`).join('\n'),
+            )
+          }
+        >
+          ⧉ 복사
+        </button>
+      </div>
+    );
+  };
+
+  const renderOne = (r: BibleRef, v: VersionId) => {
+    const text = bibles[v];
+    if (!text)
+      return (
+        <div key={v} className="bible-online">
+          <a className="btn primary" href={bskoreaUrl(r, v)} target="_blank" rel="noreferrer">
+            📖 {formatReference(r)} {versionName(v)}으로 열기 ↗
+          </a>
+        </div>
+      );
+    const verses = lookupVerses(text, r);
+    return (
+      <div key={v} className="verses">
+        {bibleView === 'both' && <div className="ver-head">{versionName(v)}</div>}
+        {verses.length === 0 && <p className="muted">가져온 {versionName(v)} 파일에 이 구절이 없어요.</p>}
+        {verses.map((x) => (
+          <p key={x.verse} className={inRange(x.verse) ? 'hl' : ''}>
+            <sup>{x.verse}</sup>
+            {x.text}
+          </p>
+        ))}
+        {verses.length > 0 && (
+          <button
+            className="link small"
+            onClick={() => copy(`${formatReference(r)} (${versionName(v)})\n` + verses.map((x) => `${x.verse} ${x.text}`).join('\n'))}
+          >
+            ⧉ 복사
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const missing = shown.filter((v) => !bibles[v]);
+
+  return (
+    <div className="bible">
+      <div className="seg wide ver-seg">
+        {VERSIONS.map((v) => (
+          <button key={v.id} className={bibleView === v.id ? 'on' : ''} onClick={() => setBibleView(v.id)}>
+            {v.name}
+          </button>
+        ))}
+        <button className={bibleView === 'both' ? 'on' : ''} onClick={() => setBibleView('both')}>
+          나란히
+        </button>
+      </div>
+      <form
+        className="bible-search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          go(input);
+        }}
+      >
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="요 3:16 · 시편 23편 · 롬 8:28-30" />
+        <button className="btn primary">찾기</button>
+      </form>
+      {err && <p className="err">{err}</p>}
+
+      {bibleRef ? (
+        <>
+          <div className="bible-head">
+            <button className="icon-btn" onClick={() => step(-1)} aria-label="이전 장">
+              ‹
+            </button>
+            <h3>{formatReference(bibleRef)}</h3>
+            <button className="icon-btn" onClick={() => step(1)} aria-label="다음 장">
+              ›
+            </button>
+          </div>
+          {bibleRef.verseStart && missing.length < shown.length && (
+            <button className="link small" onClick={() => chapterRef && setBibleRef(chapterRef)}>
+              장 전체 보기
+            </button>
+          )}
+          {bibleView === 'both' && bibles.GAE && bibles.SAENEW ? renderBoth(bibleRef) : shown.map((v) => renderOne(bibleRef, v))}
+          {missing.length > 0 && (
+            <p className="fine">
+              {missing.map(versionName).join('·')} 본문은 대한성서공회 저작물이라 앱에 담지 않았어요. 버튼을 누르면 대한성서공회 온라인 성경의 해당 장이 열려요. 갖고 계신 텍스트 파일을 ⚙ 설정 › 성경 본문에서 넣으면 이 자리에서 바로 보여요.
+            </p>
+          )}
+        </>
+      ) : (
+        <div className="book-grid">
+          <p className="muted">구절을 입력하거나 책을 고르세요.</p>
+          <div className="testament">구약</div>
+          <div className="books">
+            {BOOKS.slice(0, 39).map((b) => (
+              <button key={b.code} onClick={() => setBibleRef({ book: b, chapter: 1 })} title={b.name}>
+                {b.abbr}
+              </button>
+            ))}
+          </div>
+          <div className="testament">신약</div>
+          <div className="books">
+            {BOOKS.slice(39).map((b) => (
+              <button key={b.code} onClick={() => setBibleRef({ book: b, chapter: 1 })} title={b.name}>
+                {b.abbr}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

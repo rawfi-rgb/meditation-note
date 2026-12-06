@@ -1,0 +1,114 @@
+declare const process: { exit(code: number): never };
+import { parseReference, formatReference, findReferences, parseBibleFile, lookupVerses, bskoreaUrl } from '../src/lib/bible';
+import { searchNotes } from '../src/lib/search';
+import { classifyLocally, splitNotes, htmlToText } from '../src/lib/classify';
+import { defaultFolders } from '../src/lib/defaults';
+import { detectDate, guessTitle } from '../src/lib/util';
+import { parseJsonLoose } from '../src/ai/client';
+import type { Note } from '../src/lib/types';
+import { planMerge } from '../src/lib/merge';
+
+let failed = 0;
+function eq(name: string, got: unknown, want: unknown) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : `\n   got:  ${JSON.stringify(got)}\n   want: ${JSON.stringify(want)}`}`);
+}
+
+// --- 성경 구절 ---
+const r = (s: string) => {
+  const x = parseReference(s);
+  return x ? [x.book.code, x.chapter, x.verseStart ?? null, x.verseEnd ?? null] : null;
+};
+eq('요 3:16', r('요 3:16'), ['jhn', 3, 16, null]);
+eq('요한복음 3장 16절', r('요한복음 3장 16절'), ['jhn', 3, 16, null]);
+eq('요일 4:8 (요한일서)', r('요일 4:8'), ['1jn', 4, 8, null]);
+eq('롬8:28-30', r('롬8:28-30'), ['rom', 8, 28, 30]);
+eq('시편 23편', r('시편 23편'), ['psa', 23, null, null]);
+eq('사도행전 2:1', r('사도행전 2:1'), ['act', 2, 1, null]);
+eq('사 40:31 (이사야)', r('사 40:31'), ['isa', 40, 31, null]);
+eq('없는 장 거부', r('룻 9:1'), null);
+eq('formatReference', formatReference(parseReference('롬 8:28-30')!), '로마서 8:28-30');
+eq('시편 장 표기', formatReference(parseReference('시 23')!), '시편 23편');
+eq('bskorea url', bskoreaUrl(parseReference('요 3:16')!), 'https://www.bskorea.or.kr/bible/korbibReadpage.php?version=GAE&book=jhn&chap=3&sec=16');
+eq('새번역 url', bskoreaUrl(parseReference('요 3:16')!, 'SAENEW'), 'https://www.bskorea.or.kr/bible/korbibReadpage.php?version=SAENEW&book=jhn&chap=3&sec=16');
+eq(
+  '본문 속 구절 찾기',
+  findReferences('오늘 본문은 요한복음 15:1-5 그리고 갈 5:22 말씀. 사랑 3명').map((x) => formatReference(x.ref)),
+  ['요한복음 15:1-5', '갈라디아서 5:22'],
+);
+
+const bible = parseBibleFile('창1:1 태초에 하나님이 천지를 창조하시니라\n창1:2 땅이 혼돈하고\n요한복음 3:16 하나님이 세상을');
+eq('성경 파일(줄 형식)', lookupVerses(bible, parseReference('창 1')!).length, 2);
+eq('성경 파일 요한복음', lookupVerses(bible, parseReference('요 3:16')!)[0]?.text, '하나님이 세상을');
+const bibleJson = parseBibleFile(JSON.stringify({ '창1:1': '태초에', '창1:2': '땅이' }));
+eq('성경 파일(JSON)', Object.keys(bibleJson), ['gen.1.1', 'gen.1.2']);
+
+// --- 검색 ---
+const folders = defaultFolders('2026-01-01T00:00:00.000Z');
+const note = (id: string, title: string, body: string, extra: Partial<Note> = {}): Note => ({
+  id,
+  folderId: 'church',
+  title,
+  body,
+  createdAt: '2026-01-0' + id + 'T00:00:00.000Z',
+  updatedAt: '',
+  tags: [],
+  meta: {},
+  chat: [],
+  ...extra,
+});
+const notes = [
+  note('1', '포도나무와 가지', '예수님 안에 거하라는 말씀', { meta: { scripture: '요 15:1-8' } }),
+  note('2', '성령의 열매', '사랑과 희락과 화평 갈라디아서 5:22', { tags: ['성령'] }),
+  note('3', '새벽 묵상', '필요한 것은 기도. 요한복음 3장 16절을 묵상했다'),
+];
+eq('키워드 검색', searchNotes(notes, folders, '성령').map((h) => h.note.id), ['2']);
+eq('여러 단어 AND', searchNotes(notes, folders, '예수님 말씀').map((h) => h.note.id), ['1']);
+eq('구절 검색 (범위 포함)', searchNotes(notes, folders, '요한복음 15:5').map((h) => h.note.id), ['1']);
+eq('구절 검색 (장절 표기 다름)', searchNotes(notes, folders, '요 3:16').map((h) => h.note.id), ['3']);
+eq('폴더명으로 검색', searchNotes(notes, folders, '우리 교회').length, 3);
+
+// --- 자동 분류 ---
+eq('대표기도 분류', classifyLocally('사랑과 은혜가 풍성하신 하나님 아버지, 이 시간 예배를 드리오니… 예수님의 이름으로 기도드립니다', folders).folderId, 'prayer-public');
+eq('콘티 분류', classifyLocally('주일 찬양 콘티\n1. 주의 이름 높이며 (G key)\n2. 은혜 (A)\n브릿지 반복', folders).folderId, 'worship-setlist');
+eq('유튜브 분류', classifyLocally('유튜브에서 들은 설교 https://youtu.be/abc 정리', folders).folderId, 'youtube');
+eq('기도제목 소분류', classifyLocally('기도제목\n- 가정 평안\n- 아버지 건강을 위해 기도\n응답된 기도: 취업', folders).folderId.startsWith('prayer-list'), true);
+eq('단서 없음 → 미분류', classifyLocally('장보기 우유 계란', folders).folderId, 'inbox');
+
+// --- 가져오기 ---
+eq('구분선으로 나누기', splitNotes('첫 메모\n---\n둘째 메모\n***\n셋째', 'auto').length, 3);
+eq('한 노트로', splitNotes('첫 메모\n---\n둘째', 'single').length, 1);
+eq('HTML → 텍스트', htmlToText('<div>제목</div><div>내용&nbsp;입니다<br></div>'), '제목\n내용 입니다');
+eq('날짜 찾기', detectDate('2024.3.10 주일설교')?.slice(0, 10) !== undefined, true);
+eq('날짜 없음', detectDate('그냥 메모'), undefined);
+eq('제목 추측', guessTitle('\n\n# 오늘의 말씀\n본문'), '오늘의 말씀');
+eq('JSON 느슨하게', parseJsonLoose<{ a: number }>('```json\n{"a":1}\n```')?.a, 1);
+
+// --- 동기화 병합 ---
+{
+  const L = (id: string, t: string) => ({ id, createdAt: '2026-01-01', updatedAt: t });
+  const p = planMerge(
+    [L('a', '2026-02-01'), L('b', '2026-01-05'), L('c', '2026-01-05'), L('d', '2026-03-01'), L('e', '2026-01-01')],
+    [
+      { ...L('a', '2026-01-10') }, // 로컬이 더 최근 → 올림
+      { ...L('b', '2026-01-20') }, // 원격이 더 최근 → 받음
+      { ...L('c', '2026-01-09'), deleted: true }, // 원격에서 나중에 지움 → 로컬도 지움
+      { ...L('d', '2026-02-01'), deleted: true }, // 지운 뒤 로컬에서 다시 고침 → 로컬 유지, 올림
+      { ...L('f', '2026-01-02') }, // 원격에만 있음 → 받음
+      { ...L('g', '2026-01-02'), deleted: true }, // 이미 없는 노트의 지움 표시 → 무시
+    ],
+  );
+  eq('병합: 올릴 것', p.push.map((x) => x.id), ['a', 'd', 'e']);
+  eq('병합: 받을 것', p.apply.map((x) => x.id), ['b', 'f']);
+  eq('병합: 지울 것', p.drop, ['c']);
+  eq('병합: 지움 표시 필드 제거', 'deleted' in (p.apply[0] as object), false);
+  const fresh = defaultFolders();
+  eq('기본 폴더는 고정 시각 (다른 기기 이름 변경을 덮지 않음)', planMerge(fresh, [{ ...fresh[1], name: '우리교회', updatedAt: '2026-05-01T00:00:00.000Z' }]).apply.length, 1);
+}
+
+if (failed) {
+  console.log(`\n${failed}개 실패`);
+  process.exit(1);
+}
+console.log('\n모두 통과');

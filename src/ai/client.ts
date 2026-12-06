@@ -1,0 +1,215 @@
+// Claude / Gemini 연동. API 키는 이 기기(브라우저)에만 저장되고, 요청은 각 회사 서버로 바로 간다.
+import { blobToBase64 } from '../lib/util';
+
+export type Provider = 'claude' | 'gemini';
+
+export interface AISettings {
+  provider: Provider;
+  claudeKey: string;
+  geminiKey: string;
+  claudeModel: string;
+  geminiModel: string;
+}
+
+export const DEFAULT_SETTINGS: AISettings = {
+  provider: 'gemini',
+  claudeKey: '',
+  geminiKey: '',
+  claudeModel: 'claude-sonnet-5-5',
+  geminiModel: 'gemini-2.5-flash',
+};
+
+const KEY = 'rawfi-meditation-note.ai';
+
+export function loadSettings(): AISettings {
+  try {
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+export function saveSettings(s: AISettings) {
+  localStorage.setItem(KEY, JSON.stringify(s));
+}
+
+export function activeProvider(s: AISettings): Provider | null {
+  if (s.provider === 'claude' && s.claudeKey) return 'claude';
+  if (s.provider === 'gemini' && s.geminiKey) return 'gemini';
+  if (s.geminiKey) return 'gemini';
+  if (s.claudeKey) return 'claude';
+  return null;
+}
+
+export class AIError extends Error {}
+
+export interface Turn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export async function generate(
+  s: AISettings,
+  system: string,
+  turns: Turn[],
+  opts: { maxTokens?: number; json?: boolean; signal?: AbortSignal } = {},
+): Promise<string> {
+  const p = activeProvider(s);
+  if (!p) throw new AIError('설정에서 Claude 또는 Gemini API 키를 먼저 입력해 주세요.');
+  return p === 'claude' ? claude(s, system, turns, opts) : gemini(s, system, turns, opts);
+}
+
+async function claude(
+  s: AISettings,
+  system: string,
+  turns: Turn[],
+  opts: { maxTokens?: number; signal?: AbortSignal },
+): Promise<string> {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    signal: opts.signal,
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': s.claudeKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model: s.claudeModel,
+      max_tokens: opts.maxTokens ?? 8000,
+      system,
+      messages: turns.map((t) => ({ role: t.role, content: t.content })),
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new AIError(`Claude 오류 (${res.status}): ${data?.error?.message ?? res.statusText}`);
+  return (data.content ?? [])
+    .filter((c: { type: string }) => c.type === 'text')
+    .map((c: { text: string }) => c.text)
+    .join('');
+}
+
+const GEMINI = 'https://generativelanguage.googleapis.com';
+
+async function geminiCall(s: AISettings, body: unknown, signal?: AbortSignal): Promise<string> {
+  const res = await fetch(`${GEMINI}/v1beta/models/${encodeURIComponent(s.geminiModel)}:generateContent`, {
+    method: 'POST',
+    signal,
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': s.geminiKey },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new AIError(`Gemini 오류 (${res.status}): ${data?.error?.message ?? res.statusText}`);
+  const cand = data.candidates?.[0];
+  const text = (cand?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');
+  if (!text) throw new AIError(`Gemini가 빈 응답을 보냈습니다 (${cand?.finishReason ?? '이유 미상'}).`);
+  return text;
+}
+
+function gemini(
+  s: AISettings,
+  system: string,
+  turns: Turn[],
+  opts: { maxTokens?: number; json?: boolean; signal?: AbortSignal },
+): Promise<string> {
+  return geminiCall(
+    s,
+    {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: turns.map((t) => ({ role: t.role === 'assistant' ? 'model' : 'user', parts: [{ text: t.content }] })),
+      generationConfig: {
+        maxOutputTokens: opts.maxTokens ?? 8000,
+        ...(opts.json ? { responseMimeType: 'application/json' } : {}),
+      },
+    },
+    opts.signal,
+  );
+}
+
+// ---------- 음성 → 글자 (Gemini) ----------
+
+const INLINE_LIMIT = 14 * 1024 * 1024; // 요청 한도(20MB)를 넘지 않도록 base64 여유분 확보
+
+/** 큰 녹음 파일은 Gemini Files API로 먼저 올린다 */
+async function uploadToGemini(s: AISettings, blob: Blob, mime: string): Promise<string> {
+  const start = await fetch(`${GEMINI}/upload/v1beta/files`, {
+    method: 'POST',
+    headers: {
+      'x-goog-api-key': s.geminiKey,
+      'X-Goog-Upload-Protocol': 'resumable',
+      'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(blob.size),
+      'X-Goog-Upload-Header-Content-Type': mime,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ file: { display_name: 'sermon-recording' } }),
+  });
+  const url = start.headers.get('x-goog-upload-url');
+  if (!start.ok || !url) throw new AIError('녹음 파일 업로드를 시작하지 못했습니다. 파일이 너무 크면 나눠서 올려 주세요.');
+  const up = await fetch(url, {
+    method: 'POST',
+    headers: { 'X-Goog-Upload-Command': 'upload, finalize', 'X-Goog-Upload-Offset': '0' },
+    body: blob,
+  });
+  const info = await up.json().catch(() => ({}));
+  if (!up.ok || !info.file?.uri) throw new AIError('녹음 파일 업로드에 실패했습니다.');
+  // 처리 완료(ACTIVE)까지 기다린다
+  let state = info.file.state;
+  const name = info.file.name;
+  for (let i = 0; state === 'PROCESSING' && i < 60; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const r = await fetch(`${GEMINI}/v1beta/${name}`, { headers: { 'x-goog-api-key': s.geminiKey } });
+    state = (await r.json()).state;
+  }
+  if (state === 'FAILED') throw new AIError('Gemini가 녹음 파일을 처리하지 못했습니다.');
+  return info.file.uri as string;
+}
+
+export async function transcribe(s: AISettings, blob: Blob, signal?: AbortSignal): Promise<string> {
+  if (!s.geminiKey)
+    throw new AIError('음성 받아쓰기는 Gemini가 처리합니다. 설정에서 Gemini API 키를 입력해 주세요. (Claude는 정리·질문에 쓸 수 있어요)');
+  const mime = (blob.type || 'audio/webm').split(';')[0];
+  const part =
+    blob.size <= INLINE_LIMIT
+      ? { inlineData: { mimeType: mime, data: await blobToBase64(blob) } }
+      : { fileData: { mimeType: mime, fileUri: await uploadToGemini(s, blob, mime) } };
+  return geminiCall(
+    s,
+    {
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            part,
+            {
+              text:
+                '이 녹음은 한국어 기독교 설교(또는 강의·간증)입니다. 들리는 말을 빠짐없이 한국어로 받아 적어 주세요.\n' +
+                '- 요약하지 말고 말한 그대로 적되, "음", "어" 같은 군더더기만 빼 주세요.\n' +
+                '- 성경 이름과 장절은 개역개정 표기(예: 요한복음 3장 16절)로 적어 주세요.\n' +
+                '- 말의 흐름이 바뀌는 곳마다 문단을 나눠 주세요.\n' +
+                '- 찬양·광고·잡음 구간은 [찬양], [광고]처럼 짧게 표시만 해 주세요.',
+            },
+          ],
+        },
+      ],
+      generationConfig: { maxOutputTokens: 32000 },
+    },
+    signal,
+  );
+}
+
+/** ```json ... ``` 감싸기 등을 벗겨 JSON을 읽는다 */
+export function parseJsonLoose<T>(text: string): T | null {
+  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const m = cleaned.match(/[[{][\s\S]*[\]}]/);
+    if (!m) return null;
+    try {
+      return JSON.parse(m[0]) as T;
+    } catch {
+      return null;
+    }
+  }
+}
