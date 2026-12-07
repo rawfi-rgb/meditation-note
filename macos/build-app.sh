@@ -1,6 +1,9 @@
 #!/bin/zsh
 # 묵상노트.app 을 빌드해 ~/Applications 에 설치하고, Dock의 "Rawfi Apps" 폴더에 별칭을 둔다.
+#   ./build-app.sh            빌드 + 이 Mac에 설치
+#   ./build-app.sh --package  다른 Mac용 설치 파일(public/mac/meditation-note-mac.zip)만 만든다
 set -euo pipefail
+PACKAGE=false; [[ "${1:-}" == "--package" ]] && PACKAGE=true
 
 HERE="${0:A:h}"
 ROOT="${HERE:h}"
@@ -20,7 +23,11 @@ done
 iconutil -c icns "$ICONSET" -o "$WORK/AppIcon.icns"
 
 echo "▸ 컴파일"
-swiftc -O -o "$WORK/MeditationNote" "$HERE/MeditationNote.swift" -framework AppKit -framework WebKit
+# 인텔·애플 실리콘 Mac 모두에서 돌도록 두 가지로 컴파일해 합친다
+for arch in arm64 x86_64; do
+  swiftc -O -target $arch-apple-macos13.0 -o "$WORK/MeditationNote-$arch" "$HERE/MeditationNote.swift" -framework AppKit -framework WebKit
+done
+lipo -create "$WORK/MeditationNote-arm64" "$WORK/MeditationNote-x86_64" -output "$WORK/MeditationNote"
 
 echo "▸ 번들 → $DEST"
 B="$WORK/$APP_NAME.app/Contents"
@@ -46,6 +53,13 @@ cat > "$B/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 codesign --force --deep -s - "$WORK/$APP_NAME.app" >/dev/null 2>&1
+
+if $PACKAGE; then
+  mkdir -p "$ROOT/public/mac"
+  ditto -c -k --sequesterRsrc --keepParent "$WORK/$APP_NAME.app" "$ROOT/public/mac/meditation-note-mac.zip"
+  echo "✓ 설치 파일: public/mac/meditation-note-mac.zip"
+  exit 0
+fi
 
 pkill -x MeditationNote 2>/dev/null || true
 rm -rf "${HOME:?}/Applications/${APP_NAME:?}.app"
