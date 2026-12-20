@@ -1,6 +1,8 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+// 화면에서 읽기 좋은 한글 글꼴 — 필요한 글자 묶음만 그때그때 받는다
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './styles.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

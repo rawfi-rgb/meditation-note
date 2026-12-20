@@ -52,9 +52,30 @@ function inlineBase(text: string, onRef: Props['onRef'], keyBase: string): React
   return out;
 }
 
+/** 큰 소제목(##)의 이름으로 그 묶음의 모양을 정한다 */
+export function sectionKind(heading: string): string {
+  const h = heading.replace(/[*=#]/g, '').trim();
+  if (/핵심\s*메시지|중심\s*메시지|한\s*줄\s*요약|오늘의\s*말씀\s*요약/.test(h)) return 'sec-key';
+  if (/기억할\s*문장|마음에\s*남은\s*문장|붙잡을\s*말씀|붙잡은\s*말씀/.test(h)) return 'sec-quote';
+  if (/묵상\s*질문|나눔\s*질문|더\s*공부할\s*것/.test(h)) return 'sec-question';
+  if (/^(응답\s*)?기도$|^마무리\s*기도$|^결단\s*기도$/.test(h)) return 'sec-prayer';
+  if (/적용|결단/.test(h)) return 'sec-apply';
+  return '';
+}
+
 export function Markdown({ text, onRef }: Props) {
   const lines = text.split('\n');
-  const blocks: ReactNode[] = [];
+  // ## 소제목마다 묶어(section) 핵심 메시지·묵상 질문 같은 부분을 알아보기 쉽게 꾸민다
+  const out: ReactNode[] = [];
+  let blocks: ReactNode[] = out;
+  const sections: { kind: string; blocks: ReactNode[] }[] = [];
+  const openSection = (kind: string) => {
+    flush();
+    const sec = { kind, blocks: [] as ReactNode[] };
+    sections.push(sec);
+    out.push(sec as unknown as ReactNode); // 자리만 잡아 두고 끝에서 바꾼다
+    blocks = sec.blocks;
+  };
   let list: { ordered: boolean; items: ReactNode[] } | null = null;
   const flush = () => {
     if (!list) return;
@@ -68,7 +89,9 @@ export function Markdown({ text, onRef }: Props) {
     let m: RegExpMatchArray | null;
     if ((m = line.match(/^(#{1,4})\s+(.*)$/))) {
       flush();
-      const level = Math.min(4, m[1].length + 1);
+      // #·## = 큰 소제목, ### = 작은 소제목(대지), #### = 더 작은 것
+      const level = Math.max(2, m[1].length);
+      if (level === 2) openSection(sectionKind(m[2]));
       const H = `h${level}` as 'h2';
       blocks.push(<H key={k}>{inline(m[2], onRef, k)}</H>);
     } else if ((m = line.match(/^\s*[-*•]\s+\[( |x|X)\]\s+(.*)$/))) {
@@ -99,5 +122,15 @@ export function Markdown({ text, onRef }: Props) {
     }
   });
   flush();
-  return <div className="md">{blocks}</div>;
+  const rendered = out.map((b, i) => {
+    const sec = sections.find((s) => (s as unknown) === b);
+    return sec ? (
+      <section key={`s${i}`} className={sec.kind || undefined}>
+        {sec.blocks}
+      </section>
+    ) : (
+      b
+    );
+  });
+  return <div className="md">{rendered}</div>;
 }
