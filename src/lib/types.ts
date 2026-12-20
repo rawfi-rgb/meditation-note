@@ -49,6 +49,10 @@ export interface Note {
   audioId?: string;
   chat: ChatMessage[];
   pinned?: boolean;
+  /** 공유 링크로 열어 둔 경우 그 id (shares/{id}) */
+  shareId?: string;
+  /** 공유할 때 '들으며 적은 메모'도 함께 보여 줄지 */
+  shareMemo?: boolean;
 }
 
 export interface AppData {

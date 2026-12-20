@@ -11,6 +11,9 @@ import { folderStyle, titleFromBody } from '../lib/defaults';
 import { organize, polish, type Organized } from '../ai/tasks';
 import { fillGaps, type AISettings } from '../ai/client';
 import { findGaps } from '../lib/segments';
+import { putShare } from '../lib/sync';
+import { shareData } from '../lib/share';
+import { ShareDialog } from './ShareDialog';
 
 interface Props {
   note: Note;
@@ -22,9 +25,27 @@ interface Props {
   onBack: () => void;
   onDeleted: () => void;
   toast: (msg: string, error?: boolean) => void;
+  /** 로그인한 사람의 uid — 공유 링크를 만들 때 필요 */
+  uid: string | null;
+  onLogin: () => void;
 }
 
-export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, onDeleted, toast }: Props) {
+export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, onDeleted, toast, uid, onLogin }: Props) {
+  const [sharing, setSharing] = useState(false);
+  // 공유 중인 노트를 고치면 잠시 뒤 공유본도 바꾼다 (같은 내용이면 다시 올리지 않는다)
+  const shared = shareData(note);
+  const sharedKey = JSON.stringify(shared);
+  const lastShared = useRef(sharedKey);
+  useEffect(() => {
+    if (!note.shareId || !uid || lastShared.current === sharedKey) return;
+    const t = setTimeout(() => {
+      putShare(uid, note.shareId!, shared)
+        .then(() => (lastShared.current = sharedKey))
+        .catch(() => {});
+    }, 2500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedKey, note.shareId, uid]);
   const [mode, setMode] = useState<'edit' | 'read'>(note.body ? 'read' : 'edit');
   const [busy, setBusy] = useState<string | null>(null);
   const [undo, setUndo] = useState<{ body: string; label: string } | null>(null);
@@ -194,6 +215,19 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
 
   return (
     <article className="editor">
+      {sharing && (
+        <ShareDialog
+          note={note}
+          uid={uid}
+          store={store}
+          toast={toast}
+          onClose={() => setSharing(false)}
+          onLogin={() => {
+            setSharing(false);
+            onLogin();
+          }}
+        />
+      )}
       <div className="editor-top">
         <button className="back-btn" onClick={onBack} aria-label="목록으로">
           <Icon name="back" size={20} />
@@ -223,6 +257,13 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
             읽기
           </button>
         </div>
+        <button
+          className={`icon-btn ${note.shareId ? 'on' : ''}`}
+          title={note.shareId ? '공유 중 — 링크 보기' : '다른 사람과 공유'}
+          onClick={() => setSharing(true)}
+        >
+          <Icon name="share" />
+        </button>
         <button
           className="icon-btn"
           title="노트 삭제"

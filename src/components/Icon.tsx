@@ -20,6 +20,7 @@ const PATHS = {
   pause: 'M9 6v12M15 6v12',
   stop: 'M7 7h10v10H7z',
   check: 'M5 12.5l4.5 4.5L19 7.5',
+  share: 'M12 15V4M8 8l4-4 4 4M6 12v7h12v-7',
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -211,6 +211,8 @@ export default function App() {
             onBack={() => setNoteId(null)}
             onDeleted={() => setNoteId(null)}
             toast={toast}
+            uid={user?.uid ?? null}
+            onLogin={() => setModal('account')}
           />
         ) : (
           <Welcome

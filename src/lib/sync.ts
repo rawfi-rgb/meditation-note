@@ -28,6 +28,8 @@ import {
   getDocs,
   onSnapshot,
   setDoc,
+  getDoc,
+  deleteDoc,
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
@@ -211,4 +213,34 @@ export function watchAISettings(uid: string, cb: (s: Partial<AISettings> | null)
 
 export function putAISettings(uid: string, s: AISettings) {
   return setDoc(aiDoc(uid), s).catch(() => {});
+}
+
+// ---------- 노트 공유 ----------
+// shares/{id} — 링크(id)를 아는 사람은 누구나 읽을 수 있고, 만든 사람만 고치거나 지운다 (firestore.rules).
+// id는 짐작할 수 없게 길게 만들고, 목록 조회는 막아 두어 링크를 받은 사람만 볼 수 있다.
+
+export interface SharedNote {
+  title: string;
+  body: string;
+  date: string;
+  speaker?: string;
+  place?: string;
+  scripture?: string;
+  tags: string[];
+}
+
+const shareDoc = (id: string) => doc(init()!.fs, 'shares', id);
+
+export function putShare(uid: string, id: string, data: SharedNote) {
+  return setDoc(shareDoc(id), { ...data, ownerUid: uid, updatedAt: new Date().toISOString() });
+}
+
+export function deleteShare(id: string) {
+  return deleteDoc(shareDoc(id));
+}
+
+export async function getShare(id: string): Promise<(SharedNote & { updatedAt?: string }) | null> {
+  if (!init()) return null;
+  const snap = await getDoc(shareDoc(id));
+  return snap.exists() ? (snap.data() as SharedNote & { updatedAt?: string }) : null;
 }

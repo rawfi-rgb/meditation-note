@@ -12,6 +12,7 @@ import { planMerge } from '../src/lib/merge';
 import { joinSegments, gapMarker, findGaps } from '../src/lib/segments';
 import { listMarks, toggleMark, findInSource, isMarked } from '../src/lib/marks';
 import { parseOrganized } from '../src/ai/tasks';
+import { shareBody, hasMemo, shareText, newShareId } from '../src/lib/share';
 import { mapLimit } from '../src/lib/audio-split';
 
 let failed = 0;
@@ -204,6 +205,22 @@ eq('늦게 끝난 토막도 제자리', joinSegments([null, '둘째']), '…\n\n
   // 한국 시각 12월 20일 13:00 = 미국 서부 19일 20:00 → 4시간 뒤(오늘 오후 5시)에 한도가 찬다
   const label = quotaResetLabel(new Date('2026-12-20T04:00:00Z'));
   eq('한도 다시 차는 때', /^(오늘|내일) /.test(label), true);
+}
+
+// 노트 공유 — 메모 빼기, 형광펜 벗기기, 카톡용 글
+{
+  const body = '## 핵심 메시지\n==붙어 있으면== 열매\n\n## 기도\n아멘\n\n## 들으며 적은 메모\n개인 메모\n### 작은 제목\n더 적은 것';
+  eq('메모 있음', hasMemo(body), true);
+  eq('공유본 — 메모 빼기', shareBody(body, false), '## 핵심 메시지\n붙어 있으면 열매\n\n## 기도\n아멘');
+  eq('공유본 — 메모 넣기', shareBody(body, true).endsWith('### 작은 제목\n더 적은 것'), true);
+  eq('메모 뒤 다른 소제목은 남김', shareBody('## 들으며 적은 메모\n비밀\n\n## 적용\n- 하기', false), '## 적용\n- 하기');
+  eq(
+    '카톡용 글',
+    shareText({ title: '붙어 있는 삶', body: '## 핵심\n**붙어** 있기\n- [ ] 말씀 읽기\n> 요 15:5 나는 포도나무요', date: '', scripture: '요 15:1-8', tags: [] }, 'https://x/?s=a'),
+    '《붙어 있는 삶》\n요 15:1-8\n\n■ 핵심\n붙어 있기\n☐ 말씀 읽기\n  요 15:5 나는 포도나무요\n\n전체 보기: https://x/?s=a',
+  );
+  const id = newShareId();
+  eq('공유 id 20자', /^[A-Za-z0-9]{20}$/.test(id) && id !== newShareId(), true);
 }
 
 if (failed) {
