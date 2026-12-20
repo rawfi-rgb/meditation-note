@@ -9,7 +9,8 @@ import { childrenOf } from './Sidebar';
 import { getAudio } from '../lib/db';
 import { folderStyle, titleFromBody } from '../lib/defaults';
 import { organize, polish, type Organized } from '../ai/tasks';
-import type { AISettings } from '../ai/client';
+import { fillGaps, type AISettings } from '../ai/client';
+import { findGaps } from '../lib/segments';
 
 interface Props {
   note: Note;
@@ -101,6 +102,28 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
     } finally {
       if (abort.current === ac) setBusy(null);
     }
+  };
+
+  // 저장된 녹음에서 빠진 구간만(또는 원문이 없으면 전체를) 다시 받아쓴다
+  const gaps = note.transcript ? findGaps(note.transcript).length : 0;
+  const canTranscribe = !!note.audioId && (gaps > 0 || !note.transcript?.trim());
+  const doTranscribe = () => {
+    if (!settings.geminiKey) return toast('받아쓰기는 Gemini가 해요. 설정에서 Gemini API 키를 넣어 주세요.', true);
+    run('받아쓰는 중…', async (signal) => {
+      const blob = note.audioId ? await getAudio(note.audioId) : null;
+      if (!blob) throw new Error('녹음 파일을 이 기기에서 찾을 수 없어요.');
+      const { text, error } = await fillGaps(settings, blob, note.transcript ?? '', signal, (d, n) =>
+        setBusy(`받아쓰는 중… ${d}/${n}`),
+      );
+      if (text.trim()) store.updateNote(note.id, { transcript: text }, { immediate: true });
+      setShowTranscript(true);
+      if (error) {
+        if (signal.aborted) return;
+        throw new Error(`${(error as Error).message}${text.trim() ? ' 받아쓴 만큼은 저장했어요.' : ''}`);
+      }
+      const left = findGaps(text).length;
+      toast(left ? `아직 ${left}구간이 빠져 있어요. 잠시 뒤 다시 눌러 주세요.` : '받아쓰기를 마쳤어요. ‘정리’를 누르면 설교 노트로 정리해요.', !!left);
+    });
   };
 
   const doPolish = () => {
@@ -356,6 +379,11 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
                 녹음 원문 {note.transcript ? `${note.transcript.length.toLocaleString()}자` : ''} {showTranscript ? '접기' : '펼치기'}
               </button>
               {audioUrl && <audio controls src={audioUrl} preload="metadata" />}
+              {canTranscribe && (
+                <button className="btn small" disabled={!!busy} onClick={doTranscribe}>
+                  {gaps ? `빠진 부분 받아쓰기 (${gaps}구간)` : '받아쓰기'}
+                </button>
+              )}
             </div>
             {showTranscript && note.transcript && <div className="transcript-body">{note.transcript}</div>}
           </div>

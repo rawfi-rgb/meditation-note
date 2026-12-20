@@ -6,10 +6,10 @@ import { searchNotes } from '../src/lib/search';
 import { classifyLocally, splitNotes, htmlToText } from '../src/lib/classify';
 import { defaultFolders, folderStyle, titleFromBody } from '../src/lib/defaults';
 import { detectDate, guessTitle } from '../src/lib/util';
-import { parseJsonLoose, pickSettings, withCurrentModels } from '../src/ai/client';
+import { parseJsonLoose, pickSettings, withCurrentModels, quotaResetLabel } from '../src/ai/client';
 import type { Note } from '../src/lib/types';
 import { planMerge } from '../src/lib/merge';
-import { joinSegments } from '../src/lib/segments';
+import { joinSegments, gapMarker, findGaps } from '../src/lib/segments';
 import { listMarks, toggleMark, findInSource, isMarked } from '../src/lib/marks';
 import { parseOrganized } from '../src/ai/tasks';
 import { mapLimit } from '../src/lib/audio-split';
@@ -190,6 +190,20 @@ eq('늦게 끝난 토막도 제자리', joinSegments([null, '둘째']), '…\n\n
   const jhn = JSON.parse(readFileSync('public/bible/krv/jhn.json', 'utf8')) as string[][];
   eq('개역한글 요 3:16', jhn[2][15].startsWith('하나님이 세상을 이처럼 사랑하사'), true);
   eq('개역한글 사이트 코드', bskoreaUrl({ book: BOOKS[42], chapter: 3 }, 'KRV').includes('version=HAN'), true);
+}
+
+// 받아쓰지 못한 구간 표시 — 적고, 다시 찾는다
+{
+  const m = gapMarker(305, 612.4);
+  eq('구간 표시', m, '[받아쓰지 못한 구간 5:05–10:12]');
+  eq('구간 찾기', findGaps(`앞 글\n\n${m}\n\n뒤 글 ${gapMarker(3600, 3900)}`).map((g) => [g.start, g.end]), [
+    [305, 612],
+    [3600, 3900],
+  ]);
+  eq('구간 없음', findGaps('그냥 받아쓴 글 [찬양]').length, 0);
+  // 한국 시각 12월 20일 13:00 = 미국 서부 19일 20:00 → 4시간 뒤(오늘 오후 5시)에 한도가 찬다
+  const label = quotaResetLabel(new Date('2026-12-20T04:00:00Z'));
+  eq('한도 다시 차는 때', /^(오늘|내일) /.test(label), true);
 }
 
 if (failed) {

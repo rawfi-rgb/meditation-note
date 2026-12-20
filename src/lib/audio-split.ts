@@ -38,6 +38,28 @@ function toMono(buf: AudioBuffer): Float32Array {
   return out;
 }
 
+/** 소리를 한 번 풀어 [시작, 끝] 초 구간들을 WAV로 잘라 낸다. 풀지 못하면 null */
+export async function sliceAudio(blob: Blob, ranges: [number, number][]): Promise<Blob[] | null> {
+  let ctx: AudioContext | null = null;
+  try {
+    ctx = new AudioContext({ sampleRate: RATE });
+    const mono = toMono(await ctx.decodeAudioData(await blob.arrayBuffer()));
+    return ranges.map(([a, b]) => {
+      // 경계에서 말이 잘리지 않게 앞뒤로 2초씩 겹쳐 자른다
+      const from = Math.max(0, Math.floor((a - 2) * RATE));
+      const to = Math.min(mono.length, Math.ceil((b + 2) * RATE));
+      return wav(mono.subarray(from, Math.max(from, to)));
+    });
+  } catch {
+    return null;
+  } finally {
+    ctx?.close().catch(() => {});
+  }
+}
+
+/** WAV 토막의 길이(초) */
+export const wavSeconds = (b: Blob) => Math.max(0, (b.size - 44) / 2 / RATE);
+
 /** 16비트 PCM WAV */
 export function wav(samples: Float32Array): Blob {
   const b = new ArrayBuffer(44 + samples.length * 2);

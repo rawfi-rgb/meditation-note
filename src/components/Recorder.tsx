@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { Folder } from '../lib/types';
 import type { Store } from '../lib/store';
 import type { AISettings } from '../ai/client';
-import { transcribe, transcribeLong } from '../ai/client';
+import { geminiWaits, QuotaError, transcribe, transcribeLong } from '../ai/client';
 import { organize, type Organized } from '../ai/tasks';
 import { putAudio } from '../lib/db';
 import { formatDate, formatDuration, uid } from '../lib/util';
-import { joinSegments } from '../lib/segments';
+import { findGaps, gapMarker, joinSegments } from '../lib/segments';
 import { childrenOf } from './Sidebar';
 import { Icon } from './Icon';
 
@@ -23,8 +23,11 @@ interface Props {
 type Phase = 'ready' | 'recording' | 'paused' | 'working' | 'done';
 type StepState = 'wait' | 'run' | 'ok' | 'fail';
 
-/** 녹음하는 동안 1분마다 잘라 미리 받아쓴다 — 끝나고 기다리는 시간이 마지막 1분 토막만큼으로 줄어든다 */
-const SEGMENT_MS = (import.meta.env.DEV && Number(localStorage.getItem('mn:dev-segment-ms'))) || 60 * 1000;
+/**
+ * 녹음하는 동안 5분마다 잘라 미리 받아쓴다 — 끝나고 기다리는 시간이 마지막 토막만큼으로 줄어든다.
+ * Gemini 무료 한도는 하루 요청 수로 정해져 있어, 너무 잘게(1분) 자르면 긴 설교 한 편에 한도를 다 쓴다.
+ */
+const SEGMENT_MS = (import.meta.env.DEV && Number(localStorage.getItem('mn:dev-segment-ms'))) || 5 * 60 * 1000;
 
 function pickMime(): string {
   const options = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
@@ -55,7 +58,11 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
   const segTimer = useRef<number>();
   const segTexts = useRef<(string | null)[]>([]);
   const segJobs = useRef<Promise<void>[]>([]);
-  const segFailed = useRef(false);
+  // 받아쓰지 못한 토막 — 끝날 때 이것만 다시 보낸다
+  const segRetry = useRef<{ i: number; blob: Blob; start: number; end: number }[]>([]);
+  const dailyQuota = useRef<unknown>(null);
+  const running = useRef(false);
+  const [waitSec, setWaitSec] = useState(0);
   const liveOn = useRef(false);
 
   const timer = useRef<number>();
@@ -93,7 +100,24 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
     [],
   );
 
-  const tick = () => setElapsed(acc.current + (Date.now() - startedAt.current) / 1000);
+  /** 녹음된 길이(초) — 잠시 멈춘 시간은 빼고, 저장되는 녹음 파일의 시각과 같다 */
+  const recSec = () => acc.current + (running.current ? (Date.now() - startedAt.current) / 1000 : 0);
+  const tick = () => setElapsed(recSec());
+
+  // Gemini 한도 때문에 잠시 기다리는 동안 막대에 알려 준다
+  useEffect(() => {
+    let t: number | undefined;
+    const on = (sec: number) => {
+      setWaitSec(sec);
+      clearTimeout(t);
+      t = window.setTimeout(() => setWaitSec(0), sec * 1000);
+    };
+    geminiWaits.add(on);
+    return () => {
+      geminiWaits.delete(on);
+      clearTimeout(t);
+    };
+  }, []);
 
   // ---------- 받아쓰기 토막 ----------
 
@@ -106,23 +130,31 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
     storeRef.current.updateNote(id, { transcript: joinSegments(texts) });
   };
 
-  const transcribeSegment = (blob: Blob) => {
+  const transcribeSegment = (blob: Blob, start: number, end: number) => {
     const i = segTexts.current.length;
     segTexts.current.push(null);
     showLive();
+    const failed = () => {
+      segRetry.current.push({ i, blob, start, end });
+      segTexts.current[i] = gapMarker(start, end);
+      showLive();
+    };
+    // 오늘 한도를 이미 다 썼으면 더 보내지 않고 끝난 뒤(또는 나중에) 받아쓴다
+    if (dailyQuota.current) return failed();
     const job = (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           segTexts.current[i] = (await transcribe(settings, blob)).trim();
           showLive();
           return;
-        } catch {
-          /* 한 번 더 */
+        } catch (e) {
+          if (e instanceof QuotaError && e.daily) {
+            dailyQuota.current = e;
+            break;
+          }
         }
       }
-      segFailed.current = true; // 끝나면 전체 녹음으로 다시 받아쓴다
-      segTexts.current[i] = '';
-      showLive();
+      failed();
     })();
     segJobs.current.push(job);
   };
@@ -133,10 +165,11 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
     if (!s) return;
     const r = new MediaRecorder(s, { ...(mime.current ? { mimeType: mime.current } : {}), audioBitsPerSecond: 32000 });
     const parts: Blob[] = [];
+    const from = recSec();
     r.ondataavailable = (e) => e.data.size && parts.push(e.data);
     r.onstop = () => {
       const blob = new Blob(parts, { type: r.mimeType || 'audio/webm' });
-      if (blob.size > 2000) transcribeSegment(blob);
+      if (blob.size > 2000) transcribeSegment(blob, from, recSec());
     };
     r.start();
     seg.current = r;
@@ -170,7 +203,8 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
 
       segTexts.current = [];
       segJobs.current = [];
-      segFailed.current = false;
+      segRetry.current = [];
+      dailyQuota.current = null;
       liveOn.current = false;
       if (autoAI && hasGemini) {
         try {
@@ -186,6 +220,7 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
 
       startedAt.current = Date.now();
       acc.current = 0;
+      running.current = true;
       timer.current = window.setInterval(tick, 500);
       setPhase('recording');
       setMini(true);
@@ -221,6 +256,7 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
     full.current?.pause();
     seg.current?.pause();
     acc.current += (Date.now() - startedAt.current) / 1000;
+    running.current = false;
     clearInterval(timer.current);
     setPhase('paused');
   };
@@ -228,6 +264,7 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
     full.current?.resume();
     seg.current?.resume();
     startedAt.current = Date.now();
+    running.current = true;
     timer.current = window.setInterval(tick, 500);
     setPhase('recording');
   };
@@ -238,6 +275,8 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
       clearInterval(segTimer.current);
       cancelAnimationFrame(raf.current!);
       setLevel(0);
+      if (running.current) acc.current += (Date.now() - startedAt.current) / 1000;
+      running.current = false;
       const r = full.current!;
       r.onstop = () => {
         stream.current?.getTracks().forEach((t) => t.stop());
@@ -273,23 +312,56 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
       setPhase('done');
       return;
     }
-    const mark = (i: number, state: StepState) => {
-      list[i] = { ...list[i], state };
+    const mark = (i: number, state: StepState, label?: string) => {
+      list[i] = { ...list[i], state, ...(label ? { label } : {}) };
       setSteps([...list]);
     };
+    const progress = (done: number, total: number) => mark(1, 'run', `받아쓰기 (Gemini) ${done}/${total}`);
     try {
       mark(1, 'run');
       let transcript: string;
+      let reason: unknown = dailyQuota.current;
       if (liveOn.current) {
         // 마지막 토막의 onstop 이 일을 하나 더 넣을 수 있으니 잠깐 기다렸다가 모두 끝나길 기다린다
         await new Promise((r) => setTimeout(r, 300));
         await Promise.all(segJobs.current);
-        transcript = segFailed.current ? (await transcribeLong(settings, blob)).trim() : joinSegments(segTexts.current);
+        // 받아쓰지 못한 토막만 하나씩 다시 보낸다 (전체를 다시 보내면 한도를 더 쓴다)
+        const retry = segRetry.current;
+        for (let k = 0; k < retry.length; k++) {
+          progress(k, retry.length);
+          try {
+            segTexts.current[retry[k].i] = (await transcribe(settings, retry[k].blob)).trim();
+          } catch (e) {
+            reason = e;
+            if (e instanceof QuotaError && e.daily) break;
+          }
+        }
+        transcript = joinSegments(segTexts.current);
       } else {
-        transcript = (await transcribeLong(settings, blob)).trim();
+        try {
+          transcript = (await transcribeLong(settings, blob, undefined, progress)).trim();
+        } catch (e) {
+          transcript = '';
+          reason = e;
+        }
       }
       storeRef.current.updateNote(id, { transcript }, { immediate: true });
-      mark(1, 'ok');
+      const gaps = findGaps(transcript).length;
+      if (!transcript || gaps) {
+        // 빠진 곳이 있으면 정리하지 않는다 — 반쪽 노트가 되지 않게. 받아쓴 부분은 노트에 남아 있다.
+        mark(1, 'fail', transcript ? `받아쓰기 — ${gaps}구간 빠짐` : '받아쓰기');
+        const why = reason instanceof Error ? reason.message : '받아쓰기에 실패했어요.';
+        toast(
+          (reason instanceof QuotaError && reason.daily
+            ? why
+            : `${why} 녹음은 노트에 저장되어 있으니, 노트의 ‘빠진 부분 받아쓰기’를 누르면 빠진 곳만 다시 받아써요.`) +
+            (transcript ? ' 받아쓴 부분은 ‘녹음 원문’에 있어요.' : ''),
+          true,
+        );
+        setPhase('done');
+        return;
+      }
+      mark(1, 'ok', '받아쓰기 (Gemini)');
 
       mark(2, 'run');
       // 듣는 동안 적은 메모는 지우지 않고 정리된 노트 아래에 붙인다
@@ -347,12 +419,13 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
 
   const stepText = () => {
     const run = steps.find((s) => s.state === 'run');
-    if (run) return `${run.label} 중…`;
+    if (run) return `${run.label} 중…${waitSec ? ` (Gemini 한도로 ${waitSec}초 기다리는 중)` : ''}`;
     if (steps.some((s) => s.state === 'fail')) return '일부 단계가 실패했어요';
     return '정리가 끝났어요';
   };
 
-  const liveText = liveOn.current ? `녹음 중 · 받아쓰기 ${live.done}/${live.total}토막` : '녹음 중';
+  const waitText = waitSec ? ` · Gemini 한도로 ${waitSec}초 기다리는 중` : '';
+  const liveText = (liveOn.current ? `녹음 중 · 받아쓰기 ${live.done}/${live.total}토막` : '녹음 중') + waitText;
 
   // ---------- 화면 아래 작은 막대 ----------
   if (mini && phase !== 'ready') {
