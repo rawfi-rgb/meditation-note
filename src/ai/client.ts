@@ -78,7 +78,7 @@ export async function generate(
   s: AISettings,
   system: string,
   turns: Turn[],
-  opts: { maxTokens?: number; json?: boolean; signal?: AbortSignal } = {},
+  opts: { maxTokens?: number; json?: boolean; fast?: boolean; signal?: AbortSignal } = {},
 ): Promise<string> {
   const p = activeProvider(s);
   if (!p) throw new AIError('설정에서 Claude 또는 Gemini API 키를 먼저 입력해 주세요.');
@@ -117,6 +117,16 @@ async function claude(
 
 const GEMINI = 'https://generativelanguage.googleapis.com';
 
+/** 받아쓰기·정리처럼 깊이 생각할 필요 없는 일은 생각을 줄여 빨리 받는다 (지원하지 않는 모델이면 그냥 보낸다) */
+async function geminiFast(s: AISettings, body: { generationConfig?: object; [k: string]: unknown }, signal?: AbortSignal): Promise<string> {
+  try {
+    return await geminiCall(s, { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: 'low' } } }, signal);
+  } catch (e) {
+    if (e instanceof AIError && /thinking/i.test(e.message)) return geminiCall(s, body, signal);
+    throw e;
+  }
+}
+
 async function geminiCall(s: AISettings, body: unknown, signal?: AbortSignal): Promise<string> {
   const res = await fetch(`${GEMINI}/v1beta/models/${encodeURIComponent(s.geminiModel)}:generateContent`, {
     method: 'POST',
@@ -138,9 +148,9 @@ function gemini(
   s: AISettings,
   system: string,
   turns: Turn[],
-  opts: { maxTokens?: number; json?: boolean; signal?: AbortSignal },
+  opts: { maxTokens?: number; json?: boolean; fast?: boolean; signal?: AbortSignal },
 ): Promise<string> {
-  return geminiCall(
+  return (opts.fast ? geminiFast : geminiCall)(
     s,
     {
       systemInstruction: { parts: [{ text: system }] },
@@ -201,7 +211,15 @@ export async function transcribe(s: AISettings, blob: Blob, signal?: AbortSignal
     blob.size <= INLINE_LIMIT
       ? { inlineData: { mimeType: mime, data: await blobToBase64(blob) } }
       : { fileData: { mimeType: mime, fileUri: await uploadToGemini(s, blob, mime) } };
-  return geminiCall(
+  // 말소리가 없는 구간이면 빈 답이 온다 — 오류가 아니다
+  return transcribeCall(s, part, signal).catch((e) => {
+    if (e instanceof AIError && e.message.includes('빈 응답') && e.message.includes('STOP')) return '';
+    throw e;
+  });
+}
+
+function transcribeCall(s: AISettings, part: object, signal?: AbortSignal): Promise<string> {
+  return geminiFast(
     s,
     {
       contents: [
@@ -215,7 +233,8 @@ export async function transcribe(s: AISettings, blob: Blob, signal?: AbortSignal
                 '- 요약하지 말고 말한 그대로 적되, "음", "어" 같은 군더더기만 빼 주세요.\n' +
                 '- 성경 이름과 장절은 개역개정 표기(예: 요한복음 3장 16절)로 적어 주세요.\n' +
                 '- 말의 흐름이 바뀌는 곳마다 문단을 나눠 주세요.\n' +
-                '- 찬양·광고·잡음 구간은 [찬양], [광고]처럼 짧게 표시만 해 주세요.',
+                '- 찬양·광고·잡음 구간은 [찬양], [광고]처럼 짧게 표시만 해 주세요.\n' +
+                '- 녹음이 문장 중간에서 시작하거나 끝날 수 있어요. 들리는 만큼만 적고, 말소리가 없으면 아무것도 적지 마세요.',
             },
           ],
         },

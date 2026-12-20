@@ -17,7 +17,7 @@ import { Account } from './components/Account';
 import { Sync, syncAvailable, watchUser, watchAISettings, putAISettings, type SyncState } from './lib/sync';
 import type { User } from 'firebase/auth';
 
-type Modal = 'record' | 'import' | 'settings' | 'account' | null;
+type Modal = 'import' | 'settings' | 'account' | null;
 
 export default function App() {
   const store = useData();
@@ -39,6 +39,8 @@ export default function App() {
   const [bibleRef, setBibleRef] = useState<BibleRef | null>(null);
   const [askSeed, setAskSeed] = useState<{ text: string; n: number } | null>(null);
   const [drawer, setDrawer] = useState(false);
+  // 녹음기는 다른 창과 따로 연다 — 녹음하는 동안 화면 아래에 남아 노트·성경을 함께 쓸 수 있다
+  const [recOpen, setRecOpen] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [syncState, setSyncState] = useState<{ s: SyncState; detail?: string }>({ s: 'off' });
   const [toasts, setToasts] = useState<{ id: number; msg: string; error?: boolean }[]>([]);
@@ -161,7 +163,7 @@ export default function App() {
           setDrawer(false);
         }}
         onRecord={() => {
-          setModal('record');
+          setRecOpen(true);
           setDrawer(false);
         }}
         onImport={() => {
@@ -190,7 +192,7 @@ export default function App() {
         onMenu={() => setDrawer(true)}
         onBible={() => setPanel('bible')}
         onNew={newNote}
-        onRecord={() => setModal('record')}
+        onRecord={() => setRecOpen(true)}
       />
       <main className="main">
         {note ? (
@@ -213,7 +215,7 @@ export default function App() {
           <Welcome
             hasAI={!!activeProvider(settings)}
             onNew={newNote}
-            onRecord={() => setModal('record')}
+            onRecord={() => setRecOpen(true)}
             onImport={() => setModal('import')}
             onSettings={() => setModal('settings')}
             onBible={() => setPanel('bible')}
@@ -249,13 +251,13 @@ export default function App() {
         />
       )}
 
-      {modal === 'record' && (
+      {recOpen && (
         <Recorder
           folders={folders}
           defaultFolder={folder === ALL || folder === INBOX_ID ? 'church' : folder}
           store={store}
           settings={settings}
-          onClose={() => setModal(null)}
+          onClose={() => setRecOpen(false)}
           onOpenNote={(id) => setNoteId(id)}
           toast={toast}
         />

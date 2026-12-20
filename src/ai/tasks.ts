@@ -62,6 +62,7 @@ export async function organize(s: AISettings, raw: string, folderId: string, sig
   const text = await generate(s, system, [{ role: 'user', content: `다음 기록을 정리해 주세요.\n\n"""\n${raw}\n"""` }], {
     json: true,
     maxTokens: 12000,
+    fast: true,
     signal,
   });
   const j = parseJsonLoose<Partial<Organized>>(text);

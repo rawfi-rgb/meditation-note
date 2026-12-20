@@ -7,6 +7,7 @@ import { detectDate, guessTitle } from '../src/lib/util';
 import { parseJsonLoose, pickSettings, withCurrentModels } from '../src/ai/client';
 import type { Note } from '../src/lib/types';
 import { planMerge } from '../src/lib/merge';
+import { joinSegments } from '../src/lib/segments';
 
 let failed = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -136,6 +137,12 @@ eq('JSON 느슨하게', parseJsonLoose<{ a: number }>('```json\n{"a":1}\n```')?.
   eq('종료된 Gemini 2.5 → 현재 모델', withCurrentModels({ geminiModel: 'gemini-2.5-flash' }).geminiModel, 'gemini-3.8-flash');
   eq('현재 모델은 그대로', withCurrentModels({ geminiModel: 'gemini-3.6-flash' }).geminiModel, 'gemini-3.6-flash');
 }
+
+// --- 녹음하면서 받아쓰기 토막 잇기 ---
+eq('토막 순서대로 잇기', joinSegments(['첫째', '둘째']), '첫째\n\n둘째');
+eq('말 없는 토막 건너뛰기', joinSegments(['첫째', '', '셋째']), '첫째\n\n셋째');
+eq('진행 중 토막은 … 하나로', joinSegments(['첫째', null, null]), '첫째\n\n…');
+eq('늦게 끝난 토막도 제자리', joinSegments([null, '둘째']), '…\n\n둘째');
 
 if (failed) {
   console.log(`\n${failed}개 실패`);
