@@ -1863,3 +1863,50 @@ mark.hl-mark {
 .ask-marks button:disabled {
   opacity: 0.5;
 }
+
+/* 대한성서공회 온라인 성경을 패널 안에 띄운 창 */
+.bible-site {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #fff;
+}
+.bible-site iframe {
+  display: block;
+  /* 공회 페이지 오른쪽 300px 곁칸(검색·지도)은 패널 밖으로 밀어 내고 본문 칸만 보이게 한다 */
+  width: calc((100% + 300px) / 0.97);
+  max-width: none;
+  height: max(440px, calc(100dvh - 250px));
+  border: 0;
+  background: #fff;
+}
+.bible-site-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+.bible-site-foot a {
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  text-decoration: none;
+}
+.bible-links {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+.bible-links .bible-online {
+  flex: 1;
+  padding: 0;
+  margin: 0;
+  background: none;
+}

@@ -10,7 +10,10 @@ import {
   BOOKS,
   bskoreaUrl,
   formatReference,
+  krvText,
+  loadKrvBook,
   lookupVerses,
+  verseKey,
   parseReference,
   versionName,
   VERSIONS,
@@ -234,7 +237,25 @@ function BiblePanel({ bibles, bibleView, setBibleView, bibleRef, setBibleRef, to
     setBibleRef(r);
   };
 
+  // 개역한글은 앱에 담긴 본문 — 책을 고르면 그 책 파일만 받아 온다
+  const [krvState, setKrvState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const bookCode = bibleRef?.book.code;
+  useEffect(() => {
+    if (!bookCode) return;
+    let alive = true;
+    setKrvState(krvText[verseKey(bookCode, 1, 1)] ? 'ready' : 'loading');
+    loadKrvBook(bookCode).then(
+      () => alive && setKrvState('ready'),
+      () => alive && setKrvState('error'),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [bookCode]);
+  const texts: Bibles = krvState === 'ready' ? { ...bibles, KRV: krvText } : bibles;
+
   const shown: VersionId[] = bibleView === 'both' ? VERSIONS.map((v) => v.id) : [bibleView];
+  const textual = shown.filter((v) => texts[v]);
   const chapterRef = bibleRef ? { book: bibleRef.book, chapter: bibleRef.chapter } : null;
   const step = (d: number) => {
     if (!bibleRef) return;
@@ -252,50 +273,83 @@ function BiblePanel({ bibles, bibleView, setBibleView, bibleRef, setBibleRef, to
     toast('복사했어요.');
   };
 
-  // 두 역본을 모두 가져왔으면 절마다 나란히 놓는다
-  const renderBoth = (r: BibleRef) => {
-    const gae = lookupVerses(bibles.GAE!, r);
-    const sae = new Map(lookupVerses(bibles.SAENEW!, r).map((v) => [v.verse, v.text]));
+  // 본문이 있는 역본들을 절마다 나란히 놓는다
+  const renderCompare = (r: BibleRef, vs: VersionId[]) => {
+    const maps = vs.map((v) => new Map(lookupVerses(texts[v]!, r).map((x) => [x.verse, x.text])));
+    const nums = [...new Set(maps.flatMap((m) => [...m.keys()]))].sort((a, b) => a - b);
     return (
       <div className="verses compare">
-        {gae.map((v) => (
-          <div key={v.verse} className={`pair ${inRange(v.verse) ? 'hl' : ''}`}>
-            <sup>{v.verse}</sup>
-            <p>
-              <span className="ver-tag">개역개정</span>
-              {v.text}
-            </p>
-            <p>
-              <span className="ver-tag">새번역</span>
-              {sae.get(v.verse) ?? '—'}
-            </p>
+        {nums.map((n) => (
+          <div key={n} className={`pair ${inRange(n) ? 'hl' : ''}`}>
+            <sup>{n}</sup>
+            {vs.map((v, i) => (
+              <p key={v}>
+                <span className="ver-tag">{versionName(v)}</span>
+                {maps[i].get(n) ?? '—'}
+              </p>
+            ))}
           </div>
         ))}
-        <button
-          className="link small"
-          onClick={() =>
-            copy(
-              `${formatReference(r)}\n` +
-                gae.map((v) => `${v.verse} [개역개정] ${v.text}\n${v.verse} [새번역] ${sae.get(v.verse) ?? ''}`).join('\n'),
-            )
-          }
-        >
-          복사
-        </button>
+        {nums.length > 0 && (
+          <button
+            className="link small"
+            onClick={() =>
+              copy(
+                `${formatReference(r)}\n` +
+                  nums.map((n) => vs.map((v, i) => `${n} [${versionName(v)}] ${maps[i].get(n) ?? ''}`).join('\n')).join('\n'),
+              )
+            }
+          >
+            복사
+          </button>
+        )}
       </div>
     );
   };
 
-  const renderOne = (r: BibleRef, v: VersionId) => {
-    const text = bibles[v];
-    if (!text)
-      return (
-        <div key={v} className="bible-online">
-          <a className="btn primary" href={bskoreaUrl(r, v)} target="_blank" rel="noreferrer">
-            {formatReference(r)} {versionName(v)}으로 열기 <Icon name="external" size={14} />
+  // 본문 파일이 없는 개역개정·새번역은 대한성서공회 온라인 성경을 패널 안에 그대로 띄운다
+  const renderSite = (r: BibleRef, v: VersionId) => {
+    const url = bskoreaUrl(r, v);
+    // 공회 페이지의 머리 메뉴가 길어서, 본문 칸(#tdBible1)으로 바로 내려가게 연다
+    const frameUrl = `${url}#tdBible1`;
+    return (
+      <div key={v} className="bible-site">
+        <iframe
+          key={frameUrl}
+          src={frameUrl}
+          title={`${versionName(v)} ${formatReference(r)} — 대한성서공회`}
+          sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+          referrerPolicy="no-referrer"
+        />
+        <div className="bible-site-foot">
+          <span>대한성서공회 온라인 성경 · {versionName(v)}</span>
+          <a href={url} target="_blank" rel="noreferrer">
+            새 창으로 <Icon name="external" size={12} />
           </a>
         </div>
-      );
+      </div>
+    );
+  };
+
+  const renderLink = (r: BibleRef, v: VersionId) => (
+    <div key={v} className="bible-online">
+      <a className="btn" href={bskoreaUrl(r, v)} target="_blank" rel="noreferrer">
+        {versionName(v)}으로 열기 <Icon name="external" size={14} />
+      </a>
+    </div>
+  );
+
+  const renderOne = (r: BibleRef, v: VersionId) => {
+    const text = texts[v];
+    if (!text) {
+      if (v === 'KRV')
+        return (
+          <p key={v} className="muted">
+            {krvState === 'error' ? '개역한글 본문을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.' : '개역한글 본문을 불러오는 중…'}
+          </p>
+        );
+      return renderSite(r, v);
+    }
     const verses = lookupVerses(text, r);
     return (
       <div key={v} className="verses">
@@ -319,7 +373,7 @@ function BiblePanel({ bibles, bibleView, setBibleView, bibleRef, setBibleRef, to
     );
   };
 
-  const missing = shown.filter((v) => !bibles[v]);
+  const missing = shown.filter((v) => !texts[v] && v !== 'KRV');
 
   return (
     <div className="bible">
@@ -361,11 +415,22 @@ function BiblePanel({ bibles, bibleView, setBibleView, bibleRef, setBibleRef, to
               장 전체 보기
             </button>
           )}
-          {bibleView === 'both' && bibles.GAE && bibles.SAENEW ? renderBoth(bibleRef) : shown.map((v) => renderOne(bibleRef, v))}
+          {bibleView !== 'both' ? (
+            renderOne(bibleRef, bibleView)
+          ) : (
+            <>
+              {textual.length >= 2 ? renderCompare(bibleRef, textual) : textual.map((v) => renderOne(bibleRef, v))}
+              {textual.length === 0 && renderOne(bibleRef, 'KRV')}
+              {missing.length > 0 && <div className="bible-links">{missing.map((v) => renderLink(bibleRef, v))}</div>}
+            </>
+          )}
           {missing.length > 0 && (
             <p className="fine">
-              {missing.map(versionName).join('·')} 본문은 대한성서공회 저작물이라 앱에 담지 않았어요. 버튼을 누르면 대한성서공회 온라인 성경의 해당 장이 열려요. 갖고 계신 텍스트 파일을 설정 › 성경 본문에서 넣으면 이 자리에서 바로 보여요.
+              {missing.map(versionName).join('·')}은 대한성서공회 저작물이라 공회 온라인 성경을 그대로 보여 드려요. 갖고 계신 본문 파일을 설정 › 성경 본문에서 넣으면 이 자리에 본문이 바로 나오고, 고르거나 복사할 수 있어요.
             </p>
+          )}
+          {shown.includes('KRV') && texts.KRV && (
+            <p className="fine">개역한글판 — 대한성서공회 번역(1961). 저작재산권 보호 기간이 끝나 앱에 담아 둔 본문이에요.</p>
           )}
         </>
       ) : (

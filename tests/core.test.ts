@@ -1,5 +1,7 @@
 declare const process: { exit(code: number): never };
-import { parseReference, formatReference, findReferences, parseBibleFile, lookupVerses, bskoreaUrl } from '../src/lib/bible';
+import { parseReference, formatReference, findReferences, parseBibleFile, lookupVerses, bskoreaUrl, BOOKS } from '../src/lib/bible';
+// @ts-ignore 노드 전용
+import { readFileSync } from 'node:fs';
 import { searchNotes } from '../src/lib/search';
 import { classifyLocally, splitNotes, htmlToText } from '../src/lib/classify';
 import { defaultFolders, folderStyle, titleFromBody } from '../src/lib/defaults';
@@ -172,6 +174,22 @@ eq('늦게 끝난 토막도 제자리', joinSegments([null, '둘째']), '…\n\n
   eq('여러 줄은 줄마다(목록 기호 유지)', toggleMark('- 첫째\n- 둘째', 0, 9), '- ==첫째==\n- ==둘째==');
   eq('읽기 화면 글자 찾기', findInSource('말씀 **붙어 있음** 열매', '붙어 있음 열매'), { start: 5, end: 15 });
   eq('못 찾으면 null', findInSource('가나다', '라마'), null);
+}
+
+// 앱에 담은 개역한글: 66권 모두 파일이 있고 장 수가 맞는지, 대표 구절이 그대로인지
+{
+  const bad = BOOKS.filter((b) => {
+    try {
+      const chs = JSON.parse(readFileSync(`public/bible/krv/${b.code}.json`, 'utf8')) as string[][];
+      return chs.length !== b.chapters || chs.some((c) => c.length === 0 || c.some((v) => !v.trim()));
+    } catch {
+      return true;
+    }
+  });
+  eq('개역한글 66권 장 수', bad.map((b) => b.code), []);
+  const jhn = JSON.parse(readFileSync('public/bible/krv/jhn.json', 'utf8')) as string[][];
+  eq('개역한글 요 3:16', jhn[2][15].startsWith('하나님이 세상을 이처럼 사랑하사'), true);
+  eq('개역한글 사이트 코드', bskoreaUrl({ book: BOOKS[42], chapter: 3 }, 'KRV').includes('version=HAN'), true);
 }
 
 if (failed) {

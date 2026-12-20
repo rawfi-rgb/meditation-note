@@ -132,11 +132,15 @@ export function formatReference(r: BibleRef): string {
   return s;
 }
 
-/** 찾아볼 수 있는 역본 (id = 대한성서공회 사이트의 version 값) */
+/** 찾아볼 수 있는 역본 (id = 대한성서공회 사이트의 version 값).
+ *  개역한글(KRV)은 저작재산권이 끝난 본문이라 앱에 담아 두고, 나머지는 사이트를 띄우거나 가져온 파일을 쓴다 */
 export const VERSIONS = [
   { id: 'GAE', name: '개역개정' },
   { id: 'SAENEW', name: '새번역' },
+  { id: 'KRV', name: '개역한글' },
 ] as const;
+/** 사용자가 파일로 넣을 수 있는 역본 */
+export const IMPORTABLE = VERSIONS.filter((v) => v.id !== 'KRV');
 export type VersionId = (typeof VERSIONS)[number]['id'];
 /** 역본별로 가져온 본문. 개역개정은 예전 저장 이름('bible')을 그대로 쓴다 */
 export type Bibles = Partial<Record<VersionId, BibleText>>;
@@ -147,6 +151,7 @@ export const versionName = (v: VersionId) => VERSIONS.find((x) => x.id === v)?.n
 
 /** 대한성서공회 온라인 성경의 해당 장 링크 */
 export function bskoreaUrl(r: BibleRef, version: VersionId = 'GAE'): string {
+  if (version === 'KRV') version = 'HAN' as VersionId; // 사이트의 개역한글 코드
   const sec = r.verseStart ? `&sec=${r.verseStart}` : '';
   return `https://www.bskorea.or.kr/bible/korbibReadpage.php?version=${version}&book=${r.book.code}&chap=${r.chapter}${sec}`;
 }
@@ -235,4 +240,27 @@ export function lookupVerses(bible: BibleText, r: BibleRef): Array<{ verse: numb
     }
   }
   return res;
+}
+
+/** 앱에 담긴 개역한글 본문을 책 단위로 불러온다 (한 번 받으면 기억하고, 서비스 워커가 오프라인용으로 보관) */
+const krvBooks = new Map<string, Promise<void>>();
+export const krvText: BibleText = {};
+export function loadKrvBook(code: string): Promise<void> {
+  let p = krvBooks.get(code);
+  if (!p) {
+    p = fetch(`${import.meta.env.BASE_URL}bible/krv/${code}.json`)
+      .then((res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.json() as Promise<string[][]>;
+      })
+      .then((chapters) => {
+        chapters.forEach((vs, c) => vs.forEach((text, v) => (krvText[verseKey(code, c + 1, v + 1)] = text)));
+      })
+      .catch((e) => {
+        krvBooks.delete(code);
+        throw e;
+      });
+    krvBooks.set(code, p);
+  }
+  return p;
 }

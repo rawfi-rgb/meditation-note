@@ -345,7 +345,7 @@ function Welcome(p: {
         </li>
         <li>
           <button onClick={p.onBible}>성경 찾기</button>
-          <span>개역개정 · 새번역</span>
+          <span>개역개정 · 새번역 · 개역한글</span>
         </li>
         <li>
           <button onClick={p.onImport}>메모 가져오기</button>

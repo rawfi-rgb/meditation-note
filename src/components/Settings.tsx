@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { AppData } from '../lib/types';
 import type { Store } from '../lib/store';
 import type { AISettings } from '../ai/client';
-import { bibleStoreKey, parseBibleFile, VERSIONS, type Bibles, type VersionId } from '../lib/bible';
+import { bibleStoreKey, parseBibleFile, VERSIONS, IMPORTABLE, type Bibles, type VersionId } from '../lib/bible';
 import { kvDelete, kvSet } from '../lib/db';
 import { download } from '../lib/util';
 
@@ -116,11 +116,11 @@ export function Settings({ settings, setSettings, signedIn, data, store, bibles,
         </section>
 
         <section className="set-sec">
-          <h3>성경 본문 (개역개정 · 새번역)</h3>
+          <h3>성경 본문</h3>
           <p className="muted">
-            두 역본 모두 대한성서공회 저작물이라 앱에 들어 있지 않아요. 가지고 계신 텍스트 파일(“창1:1 태초에…” 줄 형식 또는 JSON)을 역본별로 넣으면 오프라인에서도 바로 보고, 두 역본을 나란히 비교할 수 있어요. 넣지 않으면 대한성서공회 온라인 성경으로 연결돼요.
+            개역한글은 앱에 들어 있어요. 개역개정·새번역은 대한성서공회 저작물이라 성경 탭에서 공회 온라인 성경을 그대로 띄워 보여 드려요. 가지고 계신 텍스트 파일(“창1:1 태초에…” 줄 형식 또는 JSON)을 역본별로 넣으면 오프라인에서도 바로 보고, 절마다 나란히 비교하고 고른 구절로 질문할 수 있어요.
           </p>
-          {VERSIONS.map((v) => (
+          {IMPORTABLE.map((v) => (
             <div key={v.id} className="file-row bible-row">
               <b className="ver-name">{v.name}</b>
               <label className="btn">
@@ -135,7 +135,7 @@ export function Settings({ settings, setSettings, signedIn, data, store, bibles,
                   </button>
                 </span>
               ) : (
-                <span className="muted">온라인 연결 사용 중</span>
+                <span className="muted">공회 사이트로 보는 중</span>
               )}
             </div>
           ))}
