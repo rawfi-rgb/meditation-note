@@ -1,4 +1,5 @@
-// Claude / Gemini 연동. API 키는 이 기기(브라우저)에만 저장되고, 요청은 각 회사 서버로 바로 간다.
+// Claude / Gemini 연동. API 키는 이 기기에 저장되고, 로그인하면 내 계정(Firestore, 본인만 읽기 가능)에도 저장돼
+// 다른 기기에서 다시 넣지 않아도 된다. 요청은 각 회사 서버로 바로 간다.
 import { blobToBase64 } from '../lib/util';
 
 export type Provider = 'claude' | 'gemini';
@@ -9,6 +10,8 @@ export interface AISettings {
   geminiKey: string;
   claudeModel: string;
   geminiModel: string;
+  /** 마지막으로 바꾼 시각 — 기기끼리 맞출 때 더 최근 것을 쓴다 */
+  updatedAt?: string;
 }
 
 export const DEFAULT_SETTINGS: AISettings = {
@@ -31,6 +34,21 @@ export function loadSettings(): AISettings {
 
 export function saveSettings(s: AISettings) {
   localStorage.setItem(KEY, JSON.stringify(s));
+}
+
+const hasKey = (s: Partial<AISettings> | null | undefined) => !!(s?.claudeKey || s?.geminiKey);
+
+/**
+ * 이 기기 설정과 계정에 저장된 설정 중 어느 쪽을 쓸지.
+ * - 'remote': 계정 것을 받아 쓴다  - 'local': 이 기기 것을 계정에 올린다  - 'same': 할 일 없음
+ */
+export function pickSettings(local: AISettings, remote: Partial<AISettings> | null | undefined): 'local' | 'remote' | 'same' {
+  if (!hasKey(remote)) return hasKey(local) ? 'local' : 'same';
+  if (!hasKey(local)) return 'remote';
+  const l = local.updatedAt ?? '';
+  const r = remote!.updatedAt ?? '';
+  if (l === r) return 'same';
+  return r > l ? 'remote' : 'local';
 }
 
 export function activeProvider(s: AISettings): Provider | null {

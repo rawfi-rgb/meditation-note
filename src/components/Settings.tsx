@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { AppData } from '../lib/types';
 import type { Store } from '../lib/store';
-import { saveSettings, type AISettings } from '../ai/client';
+import type { AISettings } from '../ai/client';
 import { bibleStoreKey, parseBibleFile, VERSIONS, type Bibles, type VersionId } from '../lib/bible';
 import { kvDelete, kvSet } from '../lib/db';
 import { download } from '../lib/util';
@@ -9,6 +9,7 @@ import { download } from '../lib/util';
 interface Props {
   settings: AISettings;
   setSettings: (s: AISettings) => void;
+  signedIn: boolean;
   data: AppData;
   store: Store;
   bibles: Bibles;
@@ -17,14 +18,13 @@ interface Props {
   toast: (msg: string, error?: boolean) => void;
 }
 
-export function Settings({ settings, setSettings, data, store, bibles, setBibles, onClose, toast }: Props) {
+export function Settings({ settings, setSettings, signedIn, data, store, bibles, setBibles, onClose, toast }: Props) {
   const [s, setS] = useState(settings);
   const [show, setShow] = useState(false);
 
   const save = () => {
-    saveSettings(s);
     setSettings(s);
-    toast('설정을 저장했어요.');
+    toast(signedIn ? '설정을 저장했어요. 같은 계정으로 로그인한 기기에도 적용돼요.' : '설정을 저장했어요.');
     onClose();
   };
 
@@ -73,7 +73,9 @@ export function Settings({ settings, setSettings, data, store, bibles, setBibles
         <section className="set-sec">
           <h3>AI 연결</h3>
           <p className="muted">
-            키는 이 기기 안에만 저장되고, 요청은 Anthropic(Claude)·Google(Gemini)로 바로 갑니다. 녹음 받아쓰기는 Gemini가, 정리·문장 다듬기·질문은 아래에서 고른 AI가 맡아요.
+            {signedIn
+              ? '키는 내 계정에 저장되어, 같은 계정으로 로그인한 아이폰·맥에서도 다시 넣지 않고 쓸 수 있어요. 계정 주인만 읽을 수 있고, 요청은 Anthropic(Claude)·Google(Gemini)로 바로 갑니다.'
+              : '키는 이 기기 안에만 저장돼요. 로그인하면 다른 기기에서도 한 번에 쓸 수 있어요. 요청은 Anthropic(Claude)·Google(Gemini)로 바로 갑니다.'} 녹음 받아쓰기는 Gemini가, 정리·문장 다듬기·질문은 아래에서 고른 AI가 맡아요.
           </p>
           <div className="seg wide">
             <button className={s.provider === 'gemini' ? 'on' : ''} onClick={() => setS({ ...s, provider: 'gemini' })}>

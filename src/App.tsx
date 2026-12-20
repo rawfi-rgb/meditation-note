@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useData } from './lib/store';
 import { INBOX_ID } from './lib/defaults';
 import { searchNotes } from './lib/search';
 import { kvGet } from './lib/db';
 import { VERSIONS, bibleStoreKey, type BibleRef, type BibleText, type BibleView, type Bibles } from './lib/bible';
-import { loadSettings, activeProvider, type AISettings } from './ai/client';
+import { loadSettings, saveSettings, pickSettings, activeProvider, type AISettings } from './ai/client';
 import { Icon } from './components/Icon';
 import { ALL, Sidebar } from './components/Sidebar';
 import { NoteList } from './components/NoteList';
@@ -14,7 +14,7 @@ import { Recorder } from './components/Recorder';
 import { Importer } from './components/Importer';
 import { Settings } from './components/Settings';
 import { Account } from './components/Account';
-import { Sync, syncAvailable, watchUser, type SyncState } from './lib/sync';
+import { Sync, syncAvailable, watchUser, watchAISettings, putAISettings, type SyncState } from './lib/sync';
 import type { User } from 'firebase/auth';
 
 type Modal = 'record' | 'import' | 'settings' | 'account' | null;
@@ -66,6 +66,31 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.uid, loaded]);
+
+  // AI 키: 로그인한 계정에 저장해 두고, 다른 기기에서 바꾸면 여기에도 바로 반영한다
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  useEffect(() => {
+    if (!user) return;
+    return watchAISettings(user.uid, (remote) => {
+      const local = settingsRef.current;
+      const pick = pickSettings(local, remote);
+      if (pick === 'remote') {
+        const next = { ...local, ...remote } as AISettings;
+        saveSettings(next);
+        setSettings(next);
+      } else if (pick === 'local') {
+        putAISettings(user.uid, local);
+      }
+    });
+  }, [user?.uid]);
+
+  const updateSettings = (s: AISettings) => {
+    const next = { ...s, updatedAt: new Date().toISOString() };
+    saveSettings(next);
+    setSettings(next);
+    if (user) putAISettings(user.uid, next);
+  };
 
   const toast = useCallback((msg: string, error?: boolean) => {
     const id = Date.now() + Math.random();
@@ -252,7 +277,8 @@ export default function App() {
       {modal === 'settings' && (
         <Settings
           settings={settings}
-          setSettings={setSettings}
+          setSettings={updateSettings}
+          signedIn={!!user}
           data={data}
           store={store}
           bibles={bibles}

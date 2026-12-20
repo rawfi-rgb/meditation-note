@@ -33,6 +33,7 @@ import {
 } from 'firebase/firestore';
 import { firebaseConfig } from '../firebase-config';
 import type { AppData, Folder, Note } from './types';
+import type { AISettings } from '../ai/client';
 
 export const syncAvailable = !!firebaseConfig;
 
@@ -193,4 +194,21 @@ export class Sync {
   putFolder = (f: Folder) => this.write('folders', f.id, { ...f, deleted: false });
   deleteNote = (id: string) => this.write('notes', id, { id, deleted: true, createdAt: '', updatedAt: new Date().toISOString() });
   deleteFolder = (id: string) => this.write('folders', id, { id, deleted: true, createdAt: '', updatedAt: new Date().toISOString() });
+}
+
+// ---------- AI 키 (한 번 넣으면 모든 기기에서) ----------
+// users/{uid}/settings/ai — firestore.rules 에 따라 본인만 읽고 쓸 수 있다.
+
+const aiDoc = (uid: string) => doc(init()!.fs, 'users', uid, 'settings', 'ai');
+
+export function watchAISettings(uid: string, cb: (s: Partial<AISettings> | null) => void): () => void {
+  return onSnapshot(
+    aiDoc(uid),
+    (snap) => cb(snap.exists() ? (snap.data() as Partial<AISettings>) : null),
+    () => {}, // 오프라인이면 이 기기 설정으로 계속 쓴다
+  );
+}
+
+export function putAISettings(uid: string, s: AISettings) {
+  return setDoc(aiDoc(uid), s).catch(() => {});
 }

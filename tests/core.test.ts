@@ -4,7 +4,7 @@ import { searchNotes } from '../src/lib/search';
 import { classifyLocally, splitNotes, htmlToText } from '../src/lib/classify';
 import { defaultFolders, folderStyle, titleFromBody } from '../src/lib/defaults';
 import { detectDate, guessTitle } from '../src/lib/util';
-import { parseJsonLoose } from '../src/ai/client';
+import { parseJsonLoose, pickSettings } from '../src/ai/client';
 import type { Note } from '../src/lib/types';
 import { planMerge } from '../src/lib/merge';
 
@@ -120,8 +120,24 @@ eq('JSON 느슨하게', parseJsonLoose<{ a: number }>('```json\n{"a":1}\n```')?.
   eq('번호 목록 기호 제거', titleFromBody('1. 주의 친절한 팔에 안기세'), '주의 친절한 팔에 안기세');
 }
 
+
+// --- AI 키 기기 간 동기화 ---
+{
+  const base = { provider: 'gemini' as const, claudeKey: '', geminiKey: '', claudeModel: 'm', geminiModel: 'g' };
+  const l = { ...base, geminiKey: 'a', updatedAt: '2026-02-01' };
+  eq('계정에만 키 → 받아 옴', pickSettings(base, { ...base, geminiKey: 'AIza1', updatedAt: '2026-01-01' }), 'remote');
+  eq('이 기기에만 키 → 올림', pickSettings({ ...base, claudeKey: 'sk' }, null), 'local');
+  eq('계정 문서에 키 없음 → 올림', pickSettings({ ...base, claudeKey: 'sk' }, { ...base }), 'local');
+  eq('계정이 더 최근 → 받아 옴', pickSettings(l, { ...base, geminiKey: 'b', updatedAt: '2026-03-01' }), 'remote');
+  eq('이 기기가 더 최근 → 올림', pickSettings(l, { ...base, geminiKey: 'b', updatedAt: '2026-01-01' }), 'local');
+  eq('같으면 그대로', pickSettings(l, { ...l }), 'same');
+  eq('예전 기기(시각 없음)는 계정 것을 따름', pickSettings({ ...base, geminiKey: 'old' }, { ...base, geminiKey: 'new', updatedAt: '2026-01-01' }), 'remote');
+  eq('둘 다 키 없음', pickSettings(base, null), 'same');
+}
+
 if (failed) {
   console.log(`\n${failed}개 실패`);
   process.exit(1);
 }
 console.log('\n모두 통과');
+
