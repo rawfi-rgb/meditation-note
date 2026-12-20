@@ -4,7 +4,7 @@ import { INBOX_ID } from './lib/defaults';
 import { searchNotes } from './lib/search';
 import { kvGet } from './lib/db';
 import { VERSIONS, bibleStoreKey, type BibleRef, type BibleText, type BibleView, type Bibles } from './lib/bible';
-import { loadSettings, saveSettings, pickSettings, activeProvider, type AISettings } from './ai/client';
+import { loadSettings, saveSettings, pickSettings, withCurrentModels, activeProvider, type AISettings } from './ai/client';
 import { Icon } from './components/Icon';
 import { ALL, Sidebar } from './components/Sidebar';
 import { NoteList } from './components/NoteList';
@@ -76,7 +76,7 @@ export default function App() {
       const local = settingsRef.current;
       const pick = pickSettings(local, remote);
       if (pick === 'remote') {
-        const next = { ...local, ...remote } as AISettings;
+        const next = withCurrentModels({ ...local, ...remote } as AISettings);
         saveSettings(next);
         setSettings(next);
       } else if (pick === 'local') {

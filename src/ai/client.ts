@@ -19,14 +19,22 @@ export const DEFAULT_SETTINGS: AISettings = {
   claudeKey: '',
   geminiKey: '',
   claudeModel: 'claude-sonnet-5-5',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-3.8-flash',
 };
 
 const KEY = 'rawfi-meditation-note.ai';
 
+// 서비스가 끝난 Gemini 모델 — 저장된 설정에 남아 있으면 현재 기본 모델로 바꾼다 (404 방지)
+const RETIRED_GEMINI = /^gemini-(1\.|2\.0|2\.5)/;
+
+export function withCurrentModels<T extends Partial<AISettings>>(s: T): T {
+  if (s.geminiModel && RETIRED_GEMINI.test(s.geminiModel)) return { ...s, geminiModel: DEFAULT_SETTINGS.geminiModel };
+  return s;
+}
+
 export function loadSettings(): AISettings {
   try {
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    return withCurrentModels({ ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') });
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -117,6 +125,8 @@ async function geminiCall(s: AISettings, body: unknown, signal?: AbortSignal): P
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 404)
+    throw new AIError(`Gemini 모델 "${s.geminiModel}"을(를) 찾을 수 없어요. 설정의 Gemini 모델을 ${DEFAULT_SETTINGS.geminiModel}(으)로 바꿔 보세요.`);
   if (!res.ok) throw new AIError(`Gemini 오류 (${res.status}): ${data?.error?.message ?? res.statusText}`);
   const cand = data.candidates?.[0];
   const text = (cand?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('');

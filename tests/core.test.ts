@@ -4,7 +4,7 @@ import { searchNotes } from '../src/lib/search';
 import { classifyLocally, splitNotes, htmlToText } from '../src/lib/classify';
 import { defaultFolders, folderStyle, titleFromBody } from '../src/lib/defaults';
 import { detectDate, guessTitle } from '../src/lib/util';
-import { parseJsonLoose, pickSettings } from '../src/ai/client';
+import { parseJsonLoose, pickSettings, withCurrentModels } from '../src/ai/client';
 import type { Note } from '../src/lib/types';
 import { planMerge } from '../src/lib/merge';
 
@@ -133,6 +133,8 @@ eq('JSON 느슨하게', parseJsonLoose<{ a: number }>('```json\n{"a":1}\n```')?.
   eq('같으면 그대로', pickSettings(l, { ...l }), 'same');
   eq('예전 기기(시각 없음)는 계정 것을 따름', pickSettings({ ...base, geminiKey: 'old' }, { ...base, geminiKey: 'new', updatedAt: '2026-01-01' }), 'remote');
   eq('둘 다 키 없음', pickSettings(base, null), 'same');
+  eq('종료된 Gemini 2.5 → 현재 모델', withCurrentModels({ geminiModel: 'gemini-2.5-flash' }).geminiModel, 'gemini-3.8-flash');
+  eq('현재 모델은 그대로', withCurrentModels({ geminiModel: 'gemini-3.6-flash' }).geminiModel, 'gemini-3.6-flash');
 }
 
 if (failed) {
