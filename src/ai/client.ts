@@ -11,6 +11,8 @@ export interface AISettings {
   claudeKey: string;
   geminiKey: string;
   claudeModel: string;
+  /** 정리·다듬기·분류처럼 가벼운 일에 쓰는 Claude 모델 (Sonnet보다 훨씬 싸다) */
+  claudeLightModel?: string;
   geminiModel: string;
   /** 마지막으로 바꾼 시각 — 기기끼리 맞출 때 더 최근 것을 쓴다 */
   updatedAt?: string;
@@ -21,8 +23,30 @@ export const DEFAULT_SETTINGS: AISettings = {
   claudeKey: '',
   geminiKey: '',
   claudeModel: 'claude-sonnet-5-5',
+  claudeLightModel: 'claude-haiku-5-5',
   geminiModel: 'gemini-3.8-flash',
 };
+
+/** Claude 요청 옵션. light = 가벼운 모델로, cache = 같은 앞부분(노트·이전 대화)을 다시 보낼 때 싸게 */
+interface ClaudeOpts {
+  maxTokens?: number;
+  signal?: AbortSignal;
+  light?: boolean;
+  cache?: boolean;
+}
+
+/** Claude 요청 본문 — 모델 고르기와 캐시 표시를 한곳에서 */
+function claudeBody(s: AISettings, system: string, turns: Turn[], opts: ClaudeOpts, extra: object) {
+  return JSON.stringify({
+    model: opts.light ? s.claudeLightModel || DEFAULT_SETTINGS.claudeLightModel : s.claudeModel,
+    max_tokens: opts.maxTokens ?? 8000,
+    ...extra,
+    // 질문 대화는 노트 본문과 앞선 대화를 매번 다시 보낸다 — 캐시해 두면 다음 질문에서 그 부분이 1/10 값이 된다
+    ...(opts.cache ? { cache_control: { type: 'ephemeral' } } : {}),
+    system,
+    messages: turns.map((t) => ({ role: t.role, content: t.content })),
+  });
+}
 
 const KEY = 'rawfi-meditation-note.ai';
 
@@ -152,7 +176,7 @@ export async function generate(
   s: AISettings,
   system: string,
   turns: Turn[],
-  opts: { maxTokens?: number; json?: boolean; fast?: boolean; signal?: AbortSignal } = {},
+  opts: { maxTokens?: number; json?: boolean; fast?: boolean; light?: boolean; cache?: boolean; signal?: AbortSignal } = {},
 ): Promise<string> {
   const p = activeProvider(s);
   if (!p) throw new AIError('설정에서 Claude 또는 Gemini API 키를 먼저 입력해 주세요.');
@@ -203,7 +227,7 @@ export async function generateStream(
   s: AISettings,
   system: string,
   turns: Turn[],
-  opts: { maxTokens?: number; fast?: boolean; signal?: AbortSignal },
+  opts: { maxTokens?: number; fast?: boolean; light?: boolean; signal?: AbortSignal },
   onText: (text: string) => void,
 ): Promise<string> {
   const p = activeProvider(s);
@@ -229,7 +253,7 @@ async function claudeStream(
   s: AISettings,
   system: string,
   turns: Turn[],
-  opts: { maxTokens?: number; signal?: AbortSignal },
+  opts: ClaudeOpts,
   onText: (text: string) => void,
   lowEffort: boolean,
 ): Promise<string> {
@@ -242,14 +266,7 @@ async function claudeStream(
       'anthropic-version': '2023-06-01',
       'anthropic-dangerous-direct-browser-access': 'true',
     },
-    body: JSON.stringify({
-      model: s.claudeModel,
-      max_tokens: opts.maxTokens ?? 8000,
-      stream: true,
-      ...(lowEffort ? { output_config: { effort: 'low' } } : {}),
-      system,
-      messages: turns.map((t) => ({ role: t.role, content: t.content })),
-    }),
+    body: claudeBody(s, system, turns, opts, { stream: true, ...(lowEffort ? { output_config: { effort: 'low' } } : {}) }),
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
@@ -307,12 +324,17 @@ async function geminiStream(
   return text;
 }
 
-async function claude(
-  s: AISettings,
-  system: string,
-  turns: Turn[],
-  opts: { maxTokens?: number; signal?: AbortSignal },
-): Promise<string> {
+async function claude(s: AISettings, system: string, turns: Turn[], opts: ClaudeOpts): Promise<string> {
+  // 가벼운 일은 생각도 짧게 (지원하지 않는 모델이면 그냥 보낸다)
+  try {
+    return await claudeOnce(s, system, turns, opts, !!opts.light);
+  } catch (e) {
+    if (opts.light && unsupported(e, /effort|output_config/i)) return claudeOnce(s, system, turns, opts, false);
+    throw e;
+  }
+}
+
+async function claudeOnce(s: AISettings, system: string, turns: Turn[], opts: ClaudeOpts, lowEffort: boolean): Promise<string> {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     signal: opts.signal,
@@ -322,12 +344,7 @@ async function claude(
       'anthropic-version': '2023-06-01',
       'anthropic-dangerous-direct-browser-access': 'true',
     },
-    body: JSON.stringify({
-      model: s.claudeModel,
-      max_tokens: opts.maxTokens ?? 8000,
-      system,
-      messages: turns.map((t) => ({ role: t.role, content: t.content })),
-    }),
+    body: claudeBody(s, system, turns, opts, lowEffort ? { output_config: { effort: 'low' } } : {}),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new AIError(`Claude 오류 (${res.status}): ${data?.error?.message ?? res.statusText}`);

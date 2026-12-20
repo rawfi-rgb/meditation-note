@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { AppData } from '../lib/types';
 import type { Store } from '../lib/store';
-import type { AISettings } from '../ai/client';
+import { DEFAULT_SETTINGS, type AISettings } from '../ai/client';
 import { bibleStoreKey, parseBibleFile, VERSIONS, IMPORTABLE, type Bibles, type VersionId } from '../lib/bible';
 import { kvDelete, kvSet } from '../lib/db';
 import { download } from '../lib/util';
@@ -111,6 +111,14 @@ export function Settings({ settings, setSettings, signedIn, data, store, bibles,
                 <span>Claude 모델</span>
                 <input value={s.claudeModel} onChange={(e) => setS({ ...s, claudeModel: e.target.value.trim() })} />
               </label>
+              <label className="field">
+                <span>Claude 가벼운 일 모델 (정리·다듬기·분류)</span>
+                <input
+                  value={s.claudeLightModel ?? DEFAULT_SETTINGS.claudeLightModel}
+                  onChange={(e) => setS({ ...s, claudeLightModel: e.target.value.trim() })}
+                />
+              </label>
+              <p className="fine">질문은 위의 Claude 모델이, 정리·다듬기는 훨씬 싼 가벼운 모델이 맡아요. 정리가 아쉬우면 여기에 위 모델 이름을 그대로 넣으세요.</p>
             </div>
           </details>
         </section>

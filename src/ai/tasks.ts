@@ -110,7 +110,7 @@ export async function organize(
     s,
     system,
     [{ role: 'user', content: `다음 기록을 정리해 주세요.\n\n"""\n${raw}\n"""` }],
-    { maxTokens: 12000, fast: true, signal },
+    { maxTokens: 12000, fast: true, light: true, signal },
     (sofar) => {
       if (!onProgress) return;
       const o = parseOrganized(sofar, false);
@@ -132,7 +132,7 @@ export async function polish(s: AISettings, raw: string, signal?: AbortSignal): 
     '- 목록이나 줄바꿈 구조는 유지하고, 필요하면 문단만 나눕니다.\n' +
     '- 성경 약어는 개역개정 표기로 통일합니다 (예: 요3:16 → 요 3:16).\n' +
     '- 설명 없이 다듬은 글만 돌려줍니다.';
-  return (await generate(s, system, [{ role: 'user', content: raw }], { signal, maxTokens: 8000 })).trim();
+  return (await generate(s, system, [{ role: 'user', content: raw }], { signal, maxTokens: 8000, light: true })).trim();
 }
 
 export const THEOLOGY_SYSTEM =
@@ -165,7 +165,7 @@ export async function askTheology(
     ...history.slice(-12),
     { role: 'user', content: question },
   ];
-  return generate(s, THEOLOGY_SYSTEM, turns, { signal, maxTokens: 6000 });
+  return generate(s, THEOLOGY_SYSTEM, turns, { signal, maxTokens: 6000, cache: true });
 }
 
 export interface AIClassified {
@@ -191,7 +191,7 @@ export async function classifyBatch(s: AISettings, texts: string[], folders: Fol
     `\n\n메모 여러 개를 아래 폴더 중 가장 알맞은 곳으로 분류합니다. 소분류가 더 알맞으면 소분류 id를 고릅니다. 어디에도 맞지 않으면 "${INBOX_ID}".\n폴더 목록:\n${folderList}\n\n` +
     'JSON 배열 하나로만 답합니다. 메모 순서대로 하나씩: {"index": 번호, "folderId": "...", "title": "짧은 제목", "tags": ["키워드 2~5개"], "date": "메모 안에 적힌 날짜가 있으면 YYYY-MM-DD, 없으면 빈 문자열", "reason": "한 줄 이유"}';
   const memos = texts.map((t, i) => `### 메모 ${i}\n${t.slice(0, 2500)}`).join('\n\n');
-  const out = await generate(s, system, [{ role: 'user', content: memos }], { json: true, maxTokens: 8000, signal });
+  const out = await generate(s, system, [{ role: 'user', content: memos }], { json: true, maxTokens: 8000, light: true, signal });
   const arr = parseJsonLoose<Array<Partial<AIClassified> & { index?: number }>>(out) ?? [];
   return texts.map((_, i) => {
     const r = arr.find((x) => x.index === i) ?? arr[i] ?? {};
