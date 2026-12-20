@@ -11,6 +11,7 @@ import { NoteList } from './components/NoteList';
 import { Editor } from './components/Editor';
 import { SidePanel, type PanelTab } from './components/SidePanel';
 import { Recorder } from './components/Recorder';
+import { SelectionAsk } from './components/SelectionAsk';
 import { Importer } from './components/Importer';
 import { Settings } from './components/Settings';
 import { Account } from './components/Account';
@@ -37,7 +38,7 @@ export default function App() {
     setBibleViewState(v);
   };
   const [bibleRef, setBibleRef] = useState<BibleRef | null>(null);
-  const [askSeed, setAskSeed] = useState<{ text: string; n: number } | null>(null);
+  const [askSeed, setAskSeed] = useState<{ text: string; n: number; auto?: boolean } | null>(null);
   const [drawer, setDrawer] = useState(false);
   // 녹음기는 다른 창과 따로 연다 — 녹음하는 동안 화면 아래에 남아 노트·성경을 함께 쓸 수 있다
   const [recOpen, setRecOpen] = useState(false);
@@ -251,6 +252,15 @@ export default function App() {
         />
       )}
 
+      <SelectionAsk
+        note={note ?? null}
+        store={store}
+        toast={toast}
+        onAsk={(text, auto) => {
+          setPanel('ask');
+          setAskSeed({ text, n: Date.now(), auto });
+        }}
+      />
       {recOpen && (
         <Recorder
           folders={folders}

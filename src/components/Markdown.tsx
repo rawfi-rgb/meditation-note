@@ -1,4 +1,4 @@
-// 아주 작은 마크다운 표시기 — 제목, 목록, 체크박스, 인용, 굵게, 성경 구절 자동 링크
+// 아주 작은 마크다운 표시기 — 제목, 목록, 체크박스, 인용, 굵게, ==표시==, 성경 구절 자동 링크
 import { Fragment, type ReactNode } from 'react';
 import { findReferences, formatReference, type BibleRef } from '../lib/bible';
 import { Icon } from './Icon';
@@ -8,7 +8,22 @@ interface Props {
   onRef?: (ref: BibleRef) => void;
 }
 
+/** ==표시== 는 형광펜으로, 그 안쪽은 평소처럼 */
 function inline(text: string, onRef: Props['onRef'], keyBase: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  text.split(/(==[^=\n]+?==)/g).forEach((part, i) => {
+    if (/^==[^=\n]+?==$/.test(part))
+      out.push(
+        <mark key={`${keyBase}m${i}`} className="hl-mark" title="표시한 부분 — 누르면 바로 질문할 수 있어요">
+          {inlineBase(part.slice(2, -2), onRef, `${keyBase}m${i}`)}
+        </mark>,
+      );
+    else if (part) out.push(...inlineBase(part, onRef, `${keyBase}p${i}`));
+  });
+  return out;
+}
+
+function inlineBase(text: string, onRef: Props['onRef'], keyBase: string): ReactNode[] {
   const out: ReactNode[] = [];
   const refs = onRef ? findReferences(text) : [];
   let pos = 0;

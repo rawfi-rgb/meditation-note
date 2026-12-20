@@ -90,7 +90,7 @@ export function NoteList({ title, notes, hits, query, setQuery, folders, selecte
           lastMonth = month;
           const memoNote = !n.title || titleFromBody(n.body) === n.title;
           const src = memoNote && !hits ? n.body.split('\n').filter((l) => l.trim()).slice(1).join('\n') : n.body;
-          const preview = snippet || src.replace(/\[[ xX]\]/g, '').replace(/[#>*\-\[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
+          const preview = snippet || src.replace(/\[[ xX]\]/g, '').replace(/==/g, '').replace(/[#>*\-\[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
           return (
             <div key={n.id}>
               {showMonth && <div className="month">{month}</div>}

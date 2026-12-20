@@ -5,6 +5,7 @@ import type { AISettings } from '../ai/client';
 import { askTheology } from '../ai/tasks';
 import { Markdown } from './Markdown';
 import { Icon } from './Icon';
+import { listMarks } from '../lib/marks';
 import {
   BOOKS,
   bskoreaUrl,
@@ -32,10 +33,15 @@ interface Props {
   setBibleView: (v: BibleView) => void;
   bibleRef: BibleRef | null;
   setBibleRef: (r: BibleRef | null) => void;
-  askSeed: { text: string; n: number } | null;
+  askSeed: { text: string; n: number; auto?: boolean } | null;
   onClose: () => void;
   toast: (msg: string, error?: boolean) => void;
 }
+
+let handledSeed = 0;
+
+/** 고른 글을 질문으로 */
+export const askPrompt = (text: string) => `“${text.slice(0, 600)}”\n\n이 부분을 성서신학적으로 풀어 주세요.`;
 
 const SUGGESTIONS = [
   '이 본문의 역사적·문화적 배경은 무엇인가요?',
@@ -74,13 +80,24 @@ function AskPanel({ note, store, settings, askSeed, setBibleRef, setTab, toast }
   const history = note ? note.chat : scratch;
 
   useEffect(() => {
-    if (askSeed) {
-      setQ(askSeed.text ? `“${askSeed.text.slice(0, 600)}”\n\n이 부분을 성서신학적으로 풀어 주세요.` : '');
-      inputRef.current?.focus();
+    // 같은 요청을 두 번 처리하지 않는다(탭을 바꿨다 돌아와도)
+    if (!askSeed || askSeed.n === handledSeed) return;
+    handledSeed = askSeed.n;
+    if (askSeed.auto && askSeed.text) {
+      send(askPrompt(askSeed.text));
+      return;
     }
+    setQ(askSeed.text ? askPrompt(askSeed.text) : '');
+    inputRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askSeed]);
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [history.length, busy]);
+  const marks = note ? listMarks(note.body) : [];
+
+  // 최신 Chrome에서는 scrollIntoView 가 Promise를 돌려준다 — effect가 그것을 반환하면 화면이 멈추므로 감싼다
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [history.length, busy]);
 
   const send = async (text: string) => {
     const question = text.trim();
@@ -155,12 +172,22 @@ function AskPanel({ note, store, settings, askSeed, setBibleRef, setTab, toast }
         )}
         <div ref={endRef} />
       </div>
+      {marks.length > 0 && (
+        <div className="ask-marks" aria-label="표시한 부분">
+          <span>표시한 부분</span>
+          {marks.map((m) => (
+            <button key={m} onClick={() => send(askPrompt(m))} title="이 부분 질문하기" disabled={busy}>
+              {m.length > 28 ? m.slice(0, 28) + '…' : m}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="ask-input">
         <textarea
           ref={inputRef}
           rows={3}
           value={q}
-          placeholder="말씀, 예화, 단어의 뜻 등 무엇이든 물어보세요"
+          placeholder="말씀, 예화, 단어의 뜻 등 무엇이든 물어보세요. 노트에서 글을 골라도 바로 물을 수 있어요."
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;

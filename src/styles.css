@@ -1800,3 +1800,66 @@ body:has(.rec-dock) .main {
     bottom: calc(8px + env(safe-area-inset-bottom));
   }
 }
+
+/* ---------- 고른 글 바로 질문 · 표시 ---------- */
+.sel-bubble {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--ink);
+  border-radius: var(--radius);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sel-bubble button {
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  font: 500 13px var(--sans);
+  padding: 7px 11px;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sel-bubble button:hover {
+  background: color-mix(in srgb, var(--paper) 14%, transparent);
+}
+.sel-bubble button.primary {
+  background: var(--accent);
+  color: #fff;
+}
+mark.hl-mark {
+  background: var(--hl);
+  color: inherit;
+  padding: 0 1px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.ask-marks {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 14px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ask-marks > span {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.ask-marks button {
+  flex: none;
+  border: 1px solid var(--line);
+  background: var(--hl);
+  color: var(--ink);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.ask-marks button:disabled {
+  opacity: 0.5;
+}

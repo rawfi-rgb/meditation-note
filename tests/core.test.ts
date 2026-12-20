@@ -8,6 +8,7 @@ import { parseJsonLoose, pickSettings, withCurrentModels } from '../src/ai/clien
 import type { Note } from '../src/lib/types';
 import { planMerge } from '../src/lib/merge';
 import { joinSegments } from '../src/lib/segments';
+import { listMarks, toggleMark, findInSource, isMarked } from '../src/lib/marks';
 import { parseOrganized } from '../src/ai/tasks';
 import { mapLimit } from '../src/lib/audio-split';
 
@@ -156,6 +157,21 @@ eq('늦게 끝난 토막도 제자리', joinSegments([null, '둘째']), '…\n\n
   eq('본문 쓰는 중', parseOrganized('제목: 가\n===\n## 핵심', false).body, '## 핵심');
   eq('형식 없는 답은 전체가 본문', parseOrganized('## 그냥 정리\n내용').body, '## 그냥 정리\n내용');
   eq('코드블록으로 감싼 답', parseOrganized('```\n제목: 가\n===\n본문\n```').body, '본문');
+}
+
+// --- 표시(==형광펜==) ---
+{
+  const b = '나는 포도나무요 너희는 가지라';
+  const s = b.indexOf('포도나무');
+  const m = toggleMark(b, s, s + 4);
+  eq('표시하기', m, '나는 ==포도나무==요 너희는 가지라');
+  eq('표시 목록', listMarks(m + '\n==가지== ==포도나무=='), ['포도나무', '가지']);
+  eq('표시 안쪽을 고르면 표시됨으로 봄', isMarked(m, m.indexOf('포도'), m.indexOf('포도') + 4), true);
+  eq('다시 누르면 표시 지우기', toggleMark(m, m.indexOf('포도'), m.indexOf('포도') + 4), b);
+  eq('앞뒤 공백은 표시 밖에', toggleMark('가 나 다', 1, 4), '가 ==나== 다');
+  eq('여러 줄은 줄마다(목록 기호 유지)', toggleMark('- 첫째\n- 둘째', 0, 9), '- ==첫째==\n- ==둘째==');
+  eq('읽기 화면 글자 찾기', findInSource('말씀 **붙어 있음** 열매', '붙어 있음 열매'), { start: 5, end: 15 });
+  eq('못 찾으면 null', findInSource('가나다', '라마'), null);
 }
 
 if (failed) {
