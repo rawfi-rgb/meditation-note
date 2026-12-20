@@ -8,7 +8,7 @@ import { Icon } from './Icon';
 import { childrenOf } from './Sidebar';
 import { getAudio } from '../lib/db';
 import { folderStyle, titleFromBody } from '../lib/defaults';
-import { organize, polish } from '../ai/tasks';
+import { organize, polish, type Organized } from '../ai/tasks';
 import type { AISettings } from '../ai/client';
 
 interface Props {
@@ -122,24 +122,35 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
       .join('\n\n');
     if (!src.trim()) return toast('정리할 내용이 없어요.');
     run('폴더 성격에 맞게 정리하는 중…', async (signal) => {
-      const o = await organize(settings, src, note.folderId, signal);
       setUndo({ body: note.body, label: 'AI 정리' });
-      store.updateNote(
-        note.id,
-        {
-          body: o.body,
-          title: note.title || o.title,
-          tags: Array.from(new Set([...note.tags, ...o.tags])),
-          meta: {
-            ...note.meta,
-            speaker: note.meta.speaker || o.speaker,
-            place: note.meta.place || o.place,
-            scripture: note.meta.scripture || o.scripture,
+      const apply = (o: Organized, done: boolean) =>
+        store.updateNote(
+          note.id,
+          {
+            body: o.body,
+            title: note.title || o.title,
+            tags: Array.from(new Set([...note.tags, ...o.tags])),
+            meta: {
+              ...note.meta,
+              speaker: note.meta.speaker || o.speaker,
+              place: note.meta.place || o.place,
+              scripture: note.meta.scripture || o.scripture,
+            },
           },
-        },
-        { immediate: true },
-      );
+          { immediate: done },
+        );
       setMode('read');
+      // 써지는 대로 보여 준다
+      let o: Organized;
+      try {
+        o = await organize(settings, src, note.folderId, signal, (part) => apply(part, false));
+      } catch (e) {
+        // 중간에 멈추면 원래 글로 되돌린다
+        store.updateNote(note.id, { body: note.body, title: note.title, tags: note.tags, meta: note.meta }, { immediate: true });
+        setUndo(null);
+        throw e;
+      }
+      apply(o, true);
       toast('정리했어요.');
     });
   };

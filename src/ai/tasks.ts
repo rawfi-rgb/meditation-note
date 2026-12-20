@@ -1,5 +1,5 @@
 import type { AISettings, Turn } from './client';
-import { generate, parseJsonLoose } from './client';
+import { generate, generateStream, parseJsonLoose } from './client';
 import type { Folder, Note } from '../lib/types';
 import { INBOX_ID } from '../lib/defaults';
 
@@ -50,31 +50,76 @@ export interface Organized {
   body: string;
 }
 
-/** 녹음 받아쓰기 / 막 적은 메모 → 폴더 성격에 맞게 깔끔한 노트로 */
-export async function organize(s: AISettings, raw: string, folderId: string, signal?: AbortSignal): Promise<Organized> {
+const HEAD_KEYS: Record<string, keyof Organized> = { 제목: 'title', 설교자: 'speaker', 장소: 'place', 본문: 'scripture', 태그: 'tags' };
+const DIVIDER = '===';
+
+/**
+ * 정리 결과(머리 몇 줄 + "===" + 마크다운 본문)를 읽는다. 아직 쓰는 중인 글도 읽을 수 있다.
+ * 형식을 지키지 않은 답이면 전체를 본문으로 본다.
+ */
+export function parseOrganized(text: string, finished = true): Organized & { headDone: boolean } {
+  const clean = text.replace(/^\s*```[a-z]*\s*\n/i, '').replace(/\n```\s*$/, '');
+  const lines = clean.split('\n');
+  const at = lines.findIndex((l) => l.trim() === DIVIDER);
+  const out: Organized & { headDone: boolean } = { title: '', tags: [], body: '', headDone: at >= 0 };
+  if (at < 0) {
+    // 머리를 쓰는 중이면 아직 본문 없음, 다 끝났는데 구분선이 없으면 전체가 본문
+    const looksLikeHead = lines.every((l) => !l.trim() || /^[^:：]{1,6}[:：]/.test(l));
+    if (!finished && looksLikeHead) return out;
+    out.body = clean.trim();
+    return out;
+  }
+  for (const l of lines.slice(0, at)) {
+    const m = l.match(/^\s*([^:：]+)[:：]\s*(.*)$/);
+    const key = m && HEAD_KEYS[m[1].trim()];
+    if (!key) continue;
+    const v = m![2].trim();
+    if (key === 'tags')
+      out.tags = v
+        .split(/[,，、#]/)
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .slice(0, 8);
+    else if (v && v !== '-' && v !== '—') (out[key] as string) = v;
+  }
+  out.body = lines.slice(at + 1).join('\n').trim();
+  return out;
+}
+
+/**
+ * 녹음 받아쓰기 / 막 적은 메모 → 폴더 성격에 맞게 깔끔한 노트로.
+ * onProgress 를 주면 쓰는 대로 중간 결과를 넘겨준다(화면에 바로 보여 주기용).
+ */
+export async function organize(
+  s: AISettings,
+  raw: string,
+  folderId: string,
+  signal?: AbortSignal,
+  onProgress?: (o: Organized) => void,
+): Promise<Organized> {
   const system =
     BASE +
-    '\n\n주어진 기록을 아래 틀로 정리해 JSON 하나로만 답합니다. ' +
-    '형식: {"title": "노트 제목(20자 안팎)", "speaker": "설교자/강사(기록에 있으면)", "place": "교회·집회·채널(기록에 있으면)", ' +
-    '"scripture": "본문 말씀(예: 요 3:16-21)", "tags": ["핵심 키워드 3~6개"], "body": "마크다운 본문"}. ' +
-    '모르는 항목은 빈 문자열. body에는 제목을 다시 쓰지 않습니다. 기록에 없는 내용은 덧붙이지 말고, 말한 사람의 의도와 표현을 최대한 살립니다.\n\n정리 틀:\n' +
+    '\n\n주어진 기록을 아래 틀로 정리합니다. 답은 반드시 이 모양으로만 씁니다(설명·코드블록 없이):\n' +
+    '제목: 노트 제목(20자 안팎)\n설교자: 설교자/강사(기록에 있으면, 없으면 비움)\n장소: 교회·집회·채널(기록에 있으면)\n' +
+    '본문: 본문 말씀(예: 요 3:16-21)\n태그: 핵심 키워드 3~6개를 쉼표로\n' +
+    DIVIDER +
+    '\n(여기부터 마크다운 본문)\n\n' +
+    '본문에는 제목을 다시 쓰지 않습니다. 기록에 없는 내용은 덧붙이지 말고, 말한 사람의 의도와 표현을 최대한 살립니다.\n\n정리 틀:\n' +
     templateFor(folderId);
-  const text = await generate(s, system, [{ role: 'user', content: `다음 기록을 정리해 주세요.\n\n"""\n${raw}\n"""` }], {
-    json: true,
-    maxTokens: 12000,
-    fast: true,
-    signal,
-  });
-  const j = parseJsonLoose<Partial<Organized>>(text);
-  if (!j?.body) return { title: '', tags: [], body: text.trim() };
-  return {
-    title: (j.title ?? '').trim(),
-    speaker: j.speaker?.trim() || undefined,
-    place: j.place?.trim() || undefined,
-    scripture: j.scripture?.trim() || undefined,
-    tags: Array.isArray(j.tags) ? j.tags.map(String).filter(Boolean).slice(0, 8) : [],
-    body: j.body.trim(),
-  };
+  const text = await generateStream(
+    s,
+    system,
+    [{ role: 'user', content: `다음 기록을 정리해 주세요.\n\n"""\n${raw}\n"""` }],
+    { maxTokens: 12000, fast: true, signal },
+    (sofar) => {
+      if (!onProgress) return;
+      const o = parseOrganized(sofar, false);
+      if (o.headDone && o.body) onProgress(o);
+    },
+  );
+  const { headDone: _h, ...o } = parseOrganized(text, true);
+  void _h;
+  return o;
 }
 
 /** 막 적은 문장을 잘 정돈된 문장으로 (뜻은 그대로) */

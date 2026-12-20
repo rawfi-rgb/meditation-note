@@ -8,6 +8,8 @@ import { parseJsonLoose, pickSettings, withCurrentModels } from '../src/ai/clien
 import type { Note } from '../src/lib/types';
 import { planMerge } from '../src/lib/merge';
 import { joinSegments } from '../src/lib/segments';
+import { parseOrganized } from '../src/ai/tasks';
+import { mapLimit } from '../src/lib/audio-split';
 
 let failed = 0;
 function eq(name: string, got: unknown, want: unknown) {
@@ -144,9 +146,27 @@ eq('말 없는 토막 건너뛰기', joinSegments(['첫째', '', '셋째']), '�
 eq('진행 중 토막은 … 하나로', joinSegments(['첫째', null, null]), '첫째\n\n…');
 eq('늦게 끝난 토막도 제자리', joinSegments([null, '둘째']), '…\n\n둘째');
 
+// --- 정리 결과 읽기 (흘려 받는 중에도) ---
+{
+  const full = '제목: 포도나무와 가지\n설교자: 김목사\n장소: \n본문: 요 15:1-8\n태그: 열매, 붙어 있음, 기도\n===\n## 핵심 메시지\n붙어 있으면 열매 맺는다';
+  const o = parseOrganized(full);
+  eq('정리 머리 읽기', [o.title, o.speaker, o.place, o.scripture, o.tags], ['포도나무와 가지', '김목사', undefined, '요 15:1-8', ['열매', '붙어 있음', '기도']]);
+  eq('정리 본문 읽기', o.body, '## 핵심 메시지\n붙어 있으면 열매 맺는다');
+  eq('머리 쓰는 중이면 본문 없음', parseOrganized('제목: 포도나무', false).body, '');
+  eq('본문 쓰는 중', parseOrganized('제목: 가\n===\n## 핵심', false).body, '## 핵심');
+  eq('형식 없는 답은 전체가 본문', parseOrganized('## 그냥 정리\n내용').body, '## 그냥 정리\n내용');
+  eq('코드블록으로 감싼 답', parseOrganized('```\n제목: 가\n===\n본문\n```').body, '본문');
+}
+
 if (failed) {
   console.log(`\n${failed}개 실패`);
   process.exit(1);
 }
 console.log('\n모두 통과');
 
+
+// 동시 처리 순서 확인 (비동기)
+mapLimit([30, 10, 20], 2, (ms, i) => new Promise<number>((r) => setTimeout(() => r(i), ms))).then((res) => {
+  eq('동시에 돌려도 순서대로', res, [0, 1, 2]);
+  if (failed) process.exit(1);
+});

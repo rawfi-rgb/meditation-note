@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Folder } from '../lib/types';
 import type { Store } from '../lib/store';
 import type { AISettings } from '../ai/client';
-import { transcribe } from '../ai/client';
-import { organize } from '../ai/tasks';
+import { transcribe, transcribeLong } from '../ai/client';
+import { organize, type Organized } from '../ai/tasks';
 import { putAudio } from '../lib/db';
 import { formatDate, formatDuration, uid } from '../lib/util';
 import { joinSegments } from '../lib/segments';
@@ -23,8 +23,8 @@ interface Props {
 type Phase = 'ready' | 'recording' | 'paused' | 'working' | 'done';
 type StepState = 'wait' | 'run' | 'ok' | 'fail';
 
-/** 녹음하는 동안 이 길이마다 잘라 미리 받아쓴다 — 끝나고 기다리는 시간이 마지막 한 토막만큼으로 줄어든다 */
-const SEGMENT_MS = (import.meta.env.DEV && Number(localStorage.getItem('mn:dev-segment-ms'))) || 2 * 60 * 1000;
+/** 녹음하는 동안 1분마다 잘라 미리 받아쓴다 — 끝나고 기다리는 시간이 마지막 1분 토막만큼으로 줄어든다 */
+const SEGMENT_MS = (import.meta.env.DEV && Number(localStorage.getItem('mn:dev-segment-ms'))) || 60 * 1000;
 
 function pickMime(): string {
   const options = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
@@ -284,28 +284,39 @@ export function Recorder({ folders, defaultFolder, store, settings, onClose, onO
         // 마지막 토막의 onstop 이 일을 하나 더 넣을 수 있으니 잠깐 기다렸다가 모두 끝나길 기다린다
         await new Promise((r) => setTimeout(r, 300));
         await Promise.all(segJobs.current);
-        transcript = segFailed.current ? (await transcribe(settings, blob)).trim() : joinSegments(segTexts.current);
+        transcript = segFailed.current ? (await transcribeLong(settings, blob)).trim() : joinSegments(segTexts.current);
       } else {
-        transcript = (await transcribe(settings, blob)).trim();
+        transcript = (await transcribeLong(settings, blob)).trim();
       }
       storeRef.current.updateNote(id, { transcript }, { immediate: true });
       mark(1, 'ok');
 
       mark(2, 'run');
-      const o = await organize(settings, transcript, folderId);
       // 듣는 동안 적은 메모는 지우지 않고 정리된 노트 아래에 붙인다
-      const current = storeRef.current.data?.notes.find((n) => n.id === id);
-      const memo = (current?.body ?? '').trim();
-      storeRef.current.updateNote(
-        id,
-        {
-          title: o.title || current?.title || fallbackTitle,
-          body: memo ? `${o.body}\n\n## 들으며 적은 메모\n${memo}` : o.body,
-          tags: o.tags,
-          meta: { speaker: o.speaker, place: o.place, scripture: o.scripture },
-        },
-        { immediate: true },
-      );
+      const before = storeRef.current.data?.notes.find((n) => n.id === id);
+      const memo = (before?.body ?? '').trim();
+      const withMemo = (body: string) => (memo ? `${body}\n\n## 들으며 적은 메모\n${memo}` : body);
+      const apply = (o: Organized, done: boolean) =>
+        storeRef.current.updateNote(
+          id,
+          {
+            title: o.title || before?.title || fallbackTitle,
+            body: withMemo(o.body),
+            tags: o.tags,
+            meta: { speaker: o.speaker, place: o.place, scripture: o.scripture },
+          },
+          { immediate: done },
+        );
+      // 정리하는 글이 써지는 대로 노트에 보여 준다
+      let o: Organized;
+      try {
+        o = await organize(settings, transcript, folderId, undefined, (part) => apply(part, false));
+      } catch (e) {
+        // 정리가 중간에 멈추면 메모와 받아쓴 원문만 남긴다
+        storeRef.current.updateNote(id, { body: before?.body ?? '' }, { immediate: true });
+        throw e;
+      }
+      apply(o, true);
       mark(2, 'ok');
     } catch (e) {
       const i = list.findIndex((s) => s.state === 'run');
