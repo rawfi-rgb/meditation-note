@@ -106,13 +106,16 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
 
   // 저장된 녹음에서 빠진 구간만(또는 원문이 없으면 전체를) 다시 받아쓴다
   const gaps = note.transcript ? findGaps(note.transcript).length : 0;
-  const canTranscribe = !!note.audioId && (gaps > 0 || !note.transcript?.trim());
+  const hasTranscript = !!note.transcript?.trim();
   const doTranscribe = () => {
+    // 빠진 구간이 없는데 다시 받아쓰면 원문 전체를 새로 받아쓴다 (예전에 중간에 멈춘 녹음 등)
+    const fresh = hasTranscript && !gaps;
+    if (fresh && !confirm('녹음 전체를 처음부터 다시 받아쓸까요? 지금 녹음 원문은 새 받아쓰기로 바뀌어요. (노트 본문은 그대로예요)')) return;
     if (!settings.geminiKey) return toast('받아쓰기는 Gemini가 해요. 설정에서 Gemini API 키를 넣어 주세요.', true);
     run('받아쓰는 중…', async (signal) => {
       const blob = note.audioId ? await getAudio(note.audioId) : null;
       if (!blob) throw new Error('녹음 파일을 이 기기에서 찾을 수 없어요.');
-      const { text, error } = await fillGaps(settings, blob, note.transcript ?? '', signal, (d, n) =>
+      const { text, error } = await fillGaps(settings, blob, fresh ? '' : note.transcript ?? '', signal, (d, n) =>
         setBusy(`받아쓰는 중… ${d}/${n}`),
       );
       if (text.trim()) store.updateNote(note.id, { transcript: text }, { immediate: true });
@@ -379,9 +382,9 @@ export function Editor({ note, folders, store, settings, onRef, onAsk, onBack, o
                 녹음 원문 {note.transcript ? `${note.transcript.length.toLocaleString()}자` : ''} {showTranscript ? '접기' : '펼치기'}
               </button>
               {audioUrl && <audio controls src={audioUrl} preload="metadata" />}
-              {canTranscribe && (
+              {note.audioId && (
                 <button className="btn small" disabled={!!busy} onClick={doTranscribe}>
-                  {gaps ? `빠진 부분 받아쓰기 (${gaps}구간)` : '받아쓰기'}
+                  {gaps ? `빠진 부분 받아쓰기 (${gaps}구간)` : hasTranscript ? '다시 받아쓰기' : '받아쓰기'}
                 </button>
               )}
             </div>
